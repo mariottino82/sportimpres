@@ -273,6 +273,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
   const areaKey = getSportelloArea(selectedSportello);
   const selectedAreaConfig = AREE[areaKey] || AREE['CB'];
+  const latestVideo = videos.length > 0 ? videos[0] : null;
 
   return (
     <div className="flex flex-col min-h-screen bg-slate-50 text-slate-900">
@@ -417,58 +418,81 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
 
               <div
-                id="webtv"
+                id="hero-webtv"
                 onClick={handleWebTvClick}
                 className="group relative aspect-video overflow-hidden cursor-pointer bg-slate-950"
               >
-                {/* Background ambient lighting - optimized gradient */}
-                <div className="absolute inset-0 bg-gradient-to-tr from-purple-950/80 via-slate-950 to-indigo-950/80 pointer-events-none"></div>
-                <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,.08)_1px,transparent_0)] bg-[size:14px_14px]"></div>
+                {latestVideo ? (
+                  <>
+                    <img
+                      src={getYoutubeThumbnail(latestVideo.youtube_id || latestVideo.url_youtube)}
+                      alt={latestVideo.titolo}
+                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src =
+                          'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                      }}
+                    />
+                    {/* Dark gradient overlay per garantire massima leggibilità del testo */}
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/45 to-slate-950/25 group-hover:via-slate-950/35 transition-colors pointer-events-none"></div>
+                  </>
+                ) : (
+                  <>
+                    {/* Background ambient lighting - fallback gradient */}
+                    <div className="absolute inset-0 bg-gradient-to-tr from-purple-950/80 via-slate-950 to-indigo-950/80 pointer-events-none"></div>
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,.08)_1px,transparent_0)] bg-[size:14px_14px]"></div>
+                  </>
+                )}
 
                 {/* Badge top-left & top-right */}
-                <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2 py-1 rounded-md bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider">
+                <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md">
                   <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
-                  <span>In evidenza</span>
+                  <span>{latestVideo ? 'Ultimo Video' : 'In evidenza'}</span>
                 </div>
-                <div className="absolute top-3 right-3 px-2 py-1 rounded-md bg-white/10 backdrop-blur text-white/90 text-[10px] font-bold uppercase tracking-wider border border-white/15">
-                  Puntata 1
+                <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-slate-950/85 backdrop-blur-xs text-white/95 text-[10px] font-bold uppercase tracking-wider border border-white/20 shadow-md">
+                  {latestVideo?.rubrica || 'Puntata 1'}
                 </div>
 
                 {/* Video Info text */}
-                <div className="absolute left-4 bottom-11 max-w-[64%] z-10">
+                <div className="absolute left-4 bottom-11 max-w-[65%] z-10">
                   <div className="flex items-center gap-1.5 mb-1">
-                    <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[.18em] text-sky-300">
-                      Sportello Imprese
+                    <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[.18em] text-sky-300 drop-shadow-sm truncate">
+                      {latestVideo?.rubrica || 'Sportello Imprese'}
                     </span>
+                    {latestVideo?.data_pubblicazione && (
+                      <span className="text-[9px] text-white/70">
+                        • {new Date(latestVideo.data_pubblicazione).toLocaleDateString('it-IT')}
+                      </span>
+                    )}
                   </div>
-                  <div className="font-display font-extrabold text-white text-base sm:text-xl leading-tight">
-                    12 sportelli al servizio della tua impresa
+                  <div className="font-display font-extrabold text-white text-base sm:text-lg lg:text-xl leading-tight line-clamp-2 drop-shadow-md">
+                    {latestVideo ? latestVideo.titolo : '12 sportelli al servizio della tua impresa'}
                   </div>
-                  <div className="hidden sm:block text-white/70 text-[11px] mt-1 leading-snug">
-                    Come funziona il servizio gratuito e come prenotare un appuntamento in meno di 3 minuti
+                  <div className="hidden sm:block text-white/80 text-[11px] mt-1 leading-snug line-clamp-2 drop-shadow-sm">
+                    {latestVideo ? latestVideo.descrizione : 'Come funziona il servizio gratuito e come prenotare un appuntamento in meno di 3 minuti'}
                   </div>
                 </div>
 
                 {/* Big Center-Right Play Button */}
-                <div className="absolute right-[12%] top-1/2 -translate-y-[60%] flex items-center justify-center z-10">
-                  <span className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/95 shadow-2xl shadow-black/40 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
+                <div className="absolute right-[8%] sm:right-[10%] top-1/2 -translate-y-[60%] flex items-center justify-center z-10">
+                  <span className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/95 shadow-2xl shadow-black/50 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
                     <Play className="w-6 h-6 sm:w-7 sm:h-7 ml-1 text-red-600 fill-red-600" />
                   </span>
                 </div>
 
                 {/* Player Bottom Bar */}
-                <div className="absolute left-0 right-0 bottom-0 px-3 pb-2.5 pt-6 bg-gradient-to-t from-black/70 to-transparent">
+                <div className="absolute left-0 right-0 bottom-0 px-3 pb-2.5 pt-6 bg-gradient-to-t from-black/80 to-transparent">
                   <div className="h-1 rounded-full bg-white/20 overflow-hidden mb-2">
-                    <div className="h-full w-0 bg-red-500 transition-all duration-700 group-hover:w-[12%]"></div>
+                    <div className="h-full w-0 bg-red-500 transition-all duration-700 group-hover:w-[15%]"></div>
                   </div>
                   <div className="flex items-center justify-between text-white/80 text-[10px] font-semibold">
                     <div className="flex items-center gap-2">
                       <Play className="w-3 h-3 fill-white" />
-                      <span className="font-mono">00:00 / 04:30</span>
+                      <span className="font-mono">Guarda video</span>
                     </div>
                     <div className="flex items-center gap-2">
+                      <span className="px-1.5 py-0.5 rounded bg-black/60 border border-white/30 text-[9px]">YouTube</span>
                       <span className="px-1 rounded border border-white/40 text-[9px]">HD</span>
-                      <span className="px-1 rounded border border-white/40 text-[9px]">CC</span>
                     </div>
                   </div>
                 </div>
