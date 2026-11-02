@@ -19,9 +19,12 @@ import {
   Sliders,
   Sparkles,
   Trash2,
-  AlertTriangle
+  AlertTriangle,
+  Pencil,
+  Play
 } from 'lucide-react';
 import { HeroShowcaseManager } from './HeroShowcaseManager';
+import { extractYoutubeId, getYoutubeThumbnail } from '../../utils/youtube';
 
 interface QrCodeWebTvViewProps {
   role: CrmRole;
@@ -128,8 +131,10 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
   const [qrType, setQrType] = useState('comune'); // 'comune' | 'locandina' | 'webtv'
   const [qrCodeUrl, setQrCodeUrl] = useState('');
 
-  // Add Video state
+  // Add & Edit Video state
   const [showAddVideo, setShowAddVideo] = useState(false);
+  const [editingVideo, setEditingVideo] = useState<WebTvVideo | null>(null);
+  const [isUpdatingVideo, setIsUpdatingVideo] = useState(false);
   const [videoToDelete, setVideoToDelete] = useState<WebTvVideo | null>(null);
   const [isDeletingVideo, setIsDeletingVideo] = useState(false);
   const [newVideo, setNewVideo] = useState({
@@ -143,7 +148,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
 
   const fetchVideos = () => {
     setLoading(true);
-    fetch('/api/webtv/video')
+    fetch('/api/webtv/video', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         setVideos(Array.isArray(data) ? data : []);
@@ -158,13 +163,15 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
 
   const handleDeleteVideo = async () => {
     if (!videoToDelete) return;
+    const targetId = videoToDelete.id;
     setIsDeletingVideo(true);
     try {
-      const res = await fetch(`/api/crm/webtv/${videoToDelete.id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/crm/webtv/${targetId}`, { method: 'DELETE' });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         throw new Error(err.error || 'Errore durante la cancellazione del video');
       }
+      setVideos((prev) => prev.filter((v) => v.id !== targetId));
       setVideoToDelete(null);
       fetchVideos();
     } catch (err: any) {
@@ -256,16 +263,69 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
   const handleCreateVideo = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const cleanYtId = extractYoutubeId(newVideo.youtube_id);
       const res = await fetch('/api/crm/webtv', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newVideo)
+        body: JSON.stringify({
+          ...newVideo,
+          youtube_id: cleanYtId,
+          url_youtube: newVideo.youtube_id.startsWith('http')
+            ? newVideo.youtube_id
+            : `https://www.youtube.com/watch?v=${cleanYtId}`
+        })
       });
       if (!res.ok) throw new Error('Errore aggiunta video');
       setShowAddVideo(false);
+      setNewVideo({
+        titolo: '',
+        descrizione: '',
+        youtube_id: '',
+        rubrica: 'Bandi in 2 Minuti',
+        bando_id: '',
+        bando_titolo: ''
+      });
       fetchVideos();
     } catch (err: any) {
-      alert(err.message);
+      alert(err.message || 'Errore salvataggio video');
+    }
+  };
+
+  const handleUpdateVideo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingVideo) return;
+    setIsUpdatingVideo(true);
+    try {
+      const cleanYtId = extractYoutubeId(editingVideo.youtube_id || editingVideo.url_youtube);
+      const res = await fetch(`/api/crm/webtv/${editingVideo.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          titolo: editingVideo.titolo,
+          rubrica: editingVideo.rubrica,
+          youtube_id: cleanYtId,
+          url_youtube: editingVideo.url_youtube || `https://www.youtube.com/watch?v=${cleanYtId}`,
+          bando_titolo: editingVideo.bando_titolo,
+          descrizione: editingVideo.descrizione
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Errore durante l'aggiornamento del video");
+      }
+      setVideos((prev) =>
+        prev.map((v) =>
+          v.id === editingVideo.id
+            ? { ...v, ...editingVideo, youtube_id: cleanYtId }
+            : v
+        )
+      );
+      setEditingVideo(null);
+      fetchVideos();
+    } catch (err: any) {
+      alert(err.message || 'Errore aggiornamento');
+    } finally {
+      setIsUpdatingVideo(false);
     }
   };
 
@@ -422,73 +482,107 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
       {/* =========================================================================
           TAB 2: GESTIONE WEB TV
          ========================================================================= */}
+      {/* =========================================================================
+          TAB 2: GESTIONE WEB TV
+         ========================================================================= */}
       {activeSubTab === 'webtv' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {videos.map((v) => (
-              <div
-                key={v.id}
-                className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between"
-              >
-                <div>
-                  <div className="aspect-video bg-black relative group">
-                    <iframe
-                      src={`https://www.youtube.com/embed/${v.youtube_id || 'dQw4w9WgXcQ'}`}
-                      title={v.titolo}
-                      className="w-full h-full border-0 pointer-events-none"
-                    />
-                  </div>
+            {videos.map((v) => {
+              const cleanId = extractYoutubeId(v.youtube_id || v.url_youtube);
+              const thumbUrl = getYoutubeThumbnail(cleanId);
+              const ytUrl = v.url_youtube && v.url_youtube.startsWith('http')
+                ? v.url_youtube
+                : `https://www.youtube.com/watch?v=${cleanId}`;
 
-                  <div className="p-4 space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="bg-red-50 text-red-700 font-bold px-2 py-0.5 rounded-full text-[10px]">
-                        {v.rubrica}
-                      </span>
-                      <span className="text-slate-400 text-[10px]">
-                        {new Date(v.data_pubblicazione).toLocaleDateString('it-IT')}
-                      </span>
+              return (
+                <div
+                  key={v.id}
+                  className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between hover:shadow-md transition-shadow"
+                >
+                  <div>
+                    {/* Freeze-frame thumbnail with play overlay */}
+                    <div className="aspect-video bg-slate-900 relative group overflow-hidden">
+                      <img
+                        src={thumbUrl}
+                        alt={v.titolo}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src =
+                            'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                        }}
+                      />
+                      <div className="absolute inset-0 bg-slate-950/25 group-hover:bg-slate-950/10 transition-colors flex items-center justify-center">
+                        <div className="w-10 h-10 rounded-full bg-red-600/90 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                          <Play className="w-5 h-5 ml-0.5 fill-white text-white" />
+                        </div>
+                      </div>
+                      <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 text-[10px] text-white font-mono">
+                        YouTube
+                      </div>
                     </div>
 
-                    <h4 className="font-bold text-slate-900 leading-snug">
-                      {v.titolo}
-                    </h4>
+                    <div className="p-4 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="bg-red-50 text-red-700 font-bold px-2 py-0.5 rounded-full text-[10px]">
+                          {v.rubrica}
+                        </span>
+                        <span className="text-slate-400 text-[10px]">
+                          {new Date(v.data_pubblicazione).toLocaleDateString('it-IT')}
+                        </span>
+                      </div>
 
-                    <p className="text-slate-600 line-clamp-2 text-[11px]">
-                      {v.descrizione}
-                    </p>
+                      <h4 className="font-bold text-slate-900 leading-snug line-clamp-2">
+                        {v.titolo}
+                      </h4>
 
-                    {v.bando_titolo && (
-                      <div className="bg-slate-50 p-2 rounded-lg text-[10px] text-sky-800 font-semibold truncate">
-                        Bando: {v.bando_titolo}
+                      <p className="text-slate-600 line-clamp-2 text-[11px]">
+                        {v.descrizione}
+                      </p>
+
+                      {v.bando_titolo && (
+                        <div className="bg-slate-50 p-2 rounded-lg text-[10px] text-sky-800 font-semibold truncate">
+                          Bando: {v.bando_titolo}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 border-t border-slate-100 flex items-center justify-between text-xs bg-slate-50/50">
+                    <a
+                      href={ytUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-sky-700 hover:text-sky-900 font-bold inline-flex items-center gap-1"
+                    >
+                      <span>Vedi su YouTube</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+
+                    {isAuthorizedToManage && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingVideo(v)}
+                          className="p-1.5 text-slate-500 hover:text-sky-700 hover:bg-sky-100/70 rounded-lg transition-colors cursor-pointer"
+                          title="Modifica dettagli video Web TV"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVideoToDelete(v)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          title="Elimina video dalla Web TV"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     )}
                   </div>
                 </div>
-
-                <div className="p-4 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <a
-                    href={`https://www.youtube.com/watch?v=${v.youtube_id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-700 hover:text-sky-900 font-bold inline-flex items-center gap-1"
-                  >
-                    <span>Vedi su YouTube</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-
-                  {isAuthorizedToManage && (
-                    <button
-                      type="button"
-                      onClick={() => setVideoToDelete(v)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                      title="Elimina video dalla Web TV"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -521,7 +615,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
               <div className="text-[11px] text-amber-800 bg-amber-50 p-3 rounded-xl border border-amber-200 mb-6 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
-                  Il record verrà cancellato dalla tabella <strong>webtv_video</strong> del database.
+                  Il record verrà cancellato dalla tabella <strong>video_webtv</strong> del database.
                 </span>
               </div>
 
@@ -530,7 +624,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                   type="button"
                   disabled={isDeletingVideo}
                   onClick={() => setVideoToDelete(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors"
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   Annulla
                 </button>
@@ -548,13 +642,152 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
         </div>
       )}
 
+      {/* Edit Video Modal */}
+      {editingVideo && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150">
+            <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-sky-400" />
+                <h3 className="font-bold text-sm">Modifica Video Web TV</h3>
+              </div>
+              <button
+                onClick={() => setEditingVideo(null)}
+                className="text-slate-400 hover:text-white cursor-pointer p-1 rounded-lg"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateVideo} className="p-6 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Titolo Video *</label>
+                <input
+                  type="text"
+                  required
+                  value={editingVideo.titolo}
+                  onChange={(e) => setEditingVideo({ ...editingVideo, titolo: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Rubrica</label>
+                <select
+                  value={editingVideo.rubrica}
+                  onChange={(e) => setEditingVideo({ ...editingVideo, rubrica: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                >
+                  <option value="Bandi in 2 Minuti">Bandi in 2 Minuti</option>
+                  <option value="Storie di Successo">Storie di Successo</option>
+                  <option value="Interviste sul Territorio">Interviste sul Territorio</option>
+                  <option value="Tutorial & FAQ">Tutorial & FAQ</option>
+                  <option value="Orientamento Bandi">Orientamento Bandi</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  URL YouTube o ID (Shorts o Video standard) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingVideo.url_youtube || editingVideo.youtube_id}
+                  onChange={(e) => {
+                    const rawVal = e.target.value;
+                    const parsed = extractYoutubeId(rawVal);
+                    setEditingVideo({
+                      ...editingVideo,
+                      url_youtube: rawVal,
+                      youtube_id: parsed
+                    });
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                  placeholder="https://www.youtube.com/shorts/... o ID video"
+                />
+              </div>
+
+              {/* Visual Thumbnail Live Preview */}
+              {(editingVideo.youtube_id || editingVideo.url_youtube) && (
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-3">
+                  <div className="w-24 h-14 bg-black rounded-lg overflow-hidden shrink-0 relative">
+                    <img
+                      src={getYoutubeThumbnail(editingVideo.youtube_id || editingVideo.url_youtube)}
+                      alt="Anteprima"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+                      <Play className="w-4 h-4 fill-white text-white" />
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-600 min-w-0">
+                    <span className="font-semibold text-slate-800 block truncate">
+                      ID Estratto: <span className="font-mono text-sky-700">{extractYoutubeId(editingVideo.youtube_id || editingVideo.url_youtube)}</span>
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      Anteprima freeze-frame caricata da YouTube
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Bando Collegato (Opzionale)</label>
+                <input
+                  type="text"
+                  value={editingVideo.bando_titolo || ''}
+                  onChange={(e) => setEditingVideo({ ...editingVideo, bando_titolo: e.target.value })}
+                  placeholder="Es. Voucher Innovazione 2026"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Descrizione</label>
+                <textarea
+                  rows={3}
+                  value={editingVideo.descrizione || ''}
+                  onChange={(e) => setEditingVideo({ ...editingVideo, descrizione: e.target.value })}
+                  placeholder="Breve sintesi del contenuto del video..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={isUpdatingVideo}
+                  onClick={() => setEditingVideo(null)}
+                  className="px-4 py-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUpdatingVideo}
+                  className="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isUpdatingVideo ? 'Salvataggio...' : 'Salva Modifiche'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Add Video Modal */}
       {showAddVideo && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
             <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
               <h3 className="font-bold text-sm">Pubblica Video Web TV</h3>
-              <button onClick={() => setShowAddVideo(false)} className="text-slate-400 hover:text-white">✕</button>
+              <button
+                onClick={() => setShowAddVideo(false)}
+                className="text-slate-400 hover:text-white cursor-pointer p-1 rounded-lg"
+              >
+                ✕
+              </button>
             </div>
 
             <form onSubmit={handleCreateVideo} className="p-6 space-y-3.5 text-xs">
@@ -566,7 +799,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                   value={newVideo.titolo}
                   onChange={(e) => setNewVideo({ ...newVideo, titolo: e.target.value })}
                   placeholder="Es. Transizione 5.0 in Molise: cosa finanzia e come richiederlo"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
                 />
               </div>
 
@@ -575,26 +808,56 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                 <select
                   value={newVideo.rubrica}
                   onChange={(e) => setNewVideo({ ...newVideo, rubrica: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
                 >
                   <option value="Bandi in 2 Minuti">Bandi in 2 Minuti</option>
                   <option value="Storie di Successo">Storie di Successo</option>
                   <option value="Interviste sul Territorio">Interviste sul Territorio</option>
                   <option value="Tutorial & FAQ">Tutorial & FAQ</option>
+                  <option value="Orientamento Bandi">Orientamento Bandi</option>
                 </select>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">ID Video YouTube (o URL)</label>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  URL YouTube o ID (Shorts o Video standard) *
+                </label>
                 <input
                   type="text"
                   required
                   value={newVideo.youtube_id}
-                  onChange={(e) => setNewVideo({ ...newVideo, youtube_id: e.target.value.replace(/.*v=/, '').replace(/.*youtu\.be\//, '') })}
-                  placeholder="es. dQw4w9WgXcQ"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => setNewVideo({ ...newVideo, youtube_id: e.target.value })}
+                  placeholder="es. https://www.youtube.com/shorts/iLNVjQbEXs8 oppure ID video"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
                 />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Supporta link YouTube completi, Shorts, link brevi youtu.be o codici ID da 11 caratteri.
+                </p>
               </div>
+
+              {/* Visual Thumbnail Live Preview */}
+              {newVideo.youtube_id.trim() && (
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-3">
+                  <div className="w-24 h-14 bg-black rounded-lg overflow-hidden shrink-0 relative">
+                    <img
+                      src={getYoutubeThumbnail(newVideo.youtube_id)}
+                      alt="Anteprima"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+                      <Play className="w-4 h-4 fill-white text-white" />
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-600 min-w-0">
+                    <span className="font-semibold text-slate-800 block truncate">
+                      ID Riconosciuto: <span className="font-mono text-sky-700">{extractYoutubeId(newVideo.youtube_id)}</span>
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      Miniatura freeze-frame pronta per homepage e player
+                    </span>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Bando Collegato (Opzionale)</label>
@@ -603,7 +866,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                   value={newVideo.bando_titolo}
                   onChange={(e) => setNewVideo({ ...newVideo, bando_titolo: e.target.value })}
                   placeholder="Es. Voucher Innovazione 2026"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
                 />
               </div>
 
@@ -614,7 +877,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                   value={newVideo.descrizione}
                   onChange={(e) => setNewVideo({ ...newVideo, descrizione: e.target.value })}
                   placeholder="Breve sintesi del contenuto del video..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
                 />
               </div>
 
@@ -622,13 +885,13 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAddVideo(false)}
-                  className="px-4 py-2 rounded-lg text-slate-600 hover:bg-slate-100"
+                  className="px-4 py-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
                 >
                   Annulla
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold"
+                  className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer"
                 >
                   Pubblica Video
                 </button>

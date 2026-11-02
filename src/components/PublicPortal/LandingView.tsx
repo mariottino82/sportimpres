@@ -21,7 +21,9 @@ import {
   Image as ImageIcon,
   ExternalLink,
   Download,
+  Tv,
 } from 'lucide-react';
+import { getYoutubeThumbnail, extractYoutubeId } from '../../utils/youtube';
 
 interface LandingViewProps {
   onStartBooking: (params?: { userType?: 'IMPRESA' | 'ASPIRANTE'; initialSportelloId?: number; source?: string; grantTitle?: string }) => void;
@@ -988,6 +990,135 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* 5-BIS. SEZIONE WEB TV "LA BOTTEGA DELLE OPPORTUNITÀ" */}
+      <section id="webtv" className="px-4 sm:px-6 py-12 scroll-mt-28 bg-slate-50/80 border-t border-b border-slate-200">
+        <div className="max-w-7xl mx-auto space-y-6">
+          
+          {/* Header sezione */}
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-100/80 border border-red-200 text-red-700 text-xs font-bold uppercase tracking-wider mb-2">
+                <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse"></span>
+                <span>Web TV • La Bottega delle Opportunità</span>
+              </div>
+              <h2 className="font-display font-extrabold text-slate-900 text-2xl sm:text-3xl tracking-tight">
+                Video pillole e approfondimenti per le imprese
+              </h2>
+              <p className="text-slate-600 text-sm mt-1 max-w-2xl leading-relaxed">
+                Scopri opportunità, incentivi per la transizione digitale e interviste sul territorio. Clicca sui video per visualizzarli all'istante o richiedere un colloquio di approfondimento.
+              </p>
+            </div>
+
+            <div className="shrink-0 flex items-center gap-2 text-xs font-semibold text-slate-500">
+              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span>{videos.length} video disponibili</span>
+            </div>
+          </div>
+
+          {/* Griglia video cards con fermo immagine in anteprima */}
+          {videos.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {videos.map((v) => {
+                const cleanId = extractYoutubeId(v.youtube_id || v.url_youtube);
+                const thumbUrl = getYoutubeThumbnail(cleanId);
+                const handleOpen = () => {
+                  if (onOpenWebTvModal) onOpenWebTvModal(v);
+                  else if (onWatchVideo) onWatchVideo(v);
+                };
+
+                return (
+                  <div
+                    key={v.id}
+                    onClick={handleOpen}
+                    className="group bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs hover:shadow-xl hover:border-slate-300 transition-all flex flex-col justify-between cursor-pointer"
+                  >
+                    <div>
+                      {/* Freeze-frame thumbnail with play overlay */}
+                      <div className="aspect-video bg-slate-900 relative overflow-hidden">
+                        <img
+                          src={thumbUrl}
+                          alt={v.titolo}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                          }}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-slate-950/20 group-hover:from-slate-950/50 transition-colors flex items-center justify-center">
+                          <div className="w-12 h-12 rounded-full bg-red-600 group-hover:bg-red-500 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                            <Play className="w-5 h-5 ml-0.5 fill-white text-white" />
+                          </div>
+                        </div>
+
+                        {/* Top tag rubrica */}
+                        <div className="absolute top-2.5 left-2.5">
+                          <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-xs text-white border border-white/20">
+                            {v.rubrica}
+                          </span>
+                        </div>
+
+                        {/* Bottom right YouTube tag */}
+                        <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-black/75 text-[10px] text-white font-mono">
+                          YouTube
+                        </div>
+                      </div>
+
+                      {/* Video details */}
+                      <div className="p-4 sm:p-5 space-y-2">
+                        <div className="text-[11px] text-slate-400 font-medium">
+                          Pubblicato il {new Date(v.data_pubblicazione).toLocaleDateString('it-IT')}
+                        </div>
+
+                        <h3 className="font-bold text-slate-900 group-hover:text-sky-700 transition-colors text-sm sm:text-base leading-snug line-clamp-2">
+                          {v.titolo}
+                        </h3>
+
+                        {v.descrizione && (
+                          <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                            {v.descrizione}
+                          </p>
+                        )}
+
+                        {v.bando_titolo && (
+                          <div className="mt-2 p-2 rounded-lg bg-sky-50 border border-sky-100 text-[11px] text-sky-800 font-semibold truncate">
+                            Bando: {v.bando_titolo}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Bottom CTA row */}
+                    <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs">
+                      <span className="font-bold text-sky-700 group-hover:text-sky-900 inline-flex items-center gap-1.5">
+                        <Play className="w-3.5 h-3.5 fill-sky-700 group-hover:fill-sky-900 text-sky-700 group-hover:text-sky-900" />
+                        <span>Guarda video</span>
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onStartBooking({ grantTitle: v.bando_titolo || v.titolo });
+                        }}
+                        className="text-[11px] font-bold text-slate-600 hover:text-sky-700 hover:underline px-2 py-1 rounded-lg hover:bg-white transition-colors cursor-pointer"
+                      >
+                        Approfondisci →
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="p-8 text-center bg-white rounded-2xl border border-slate-200">
+              <Tv className="w-10 h-10 text-slate-400 mx-auto mb-2" />
+              <p className="text-slate-600 text-xs">Nessun video attualmente caricato nella Web TV.</p>
+            </div>
+          )}
+
         </div>
       </section>
 

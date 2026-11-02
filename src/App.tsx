@@ -191,6 +191,10 @@ export default function App() {
                 <a href="#sportelli" className="hover:text-sky-700 transition-colors">
                   Sportelli
                 </a>
+                <a href="#webtv" className="hover:text-sky-700 transition-colors flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse"></span>
+                  <span>Web TV</span>
+                </a>
                 <a href="#contatti" className="hover:text-sky-700 transition-colors">
                   Contatti
                 </a>
@@ -199,14 +203,22 @@ export default function App() {
 
             {/* Navigation Actions */}
             <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-              {/* Mobile News Jump Button */}
+              {/* Mobile News & WebTV Jump Buttons */}
               {mode === 'public' && (
-                <a
-                  href="#news"
-                  className="md:hidden px-2.5 py-1.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold transition-colors"
-                >
-                  News
-                </a>
+                <>
+                  <a
+                    href="#news"
+                    className="md:hidden px-2.5 py-1.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold transition-colors"
+                  >
+                    News
+                  </a>
+                  <a
+                    href="#webtv"
+                    className="md:hidden px-2.5 py-1.5 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-bold transition-colors"
+                  >
+                    Web TV
+                  </a>
+                </>
               )}
 
               {/* Book Appointment CTA (when on public landing) */}

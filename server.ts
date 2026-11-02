@@ -2694,15 +2694,34 @@ app.put('/api/hero-showcase', (req, res) => {
 // WEB TV & QR CODES
 // ----------------------------------------------------
 
+function extractYoutubeIdServer(input: string | undefined | null): string {
+  if (!input) return '';
+  const trimmed = String(input).trim();
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  const shorts = trimmed.match(/\/shorts\/([a-zA-Z0-9_-]{11})/);
+  if (shorts && shorts[1]) return shorts[1];
+  const v = trimmed.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+  if (v && v[1]) return v[1];
+  const youtuBe = trimmed.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/);
+  if (youtuBe && youtuBe[1]) return youtuBe[1];
+  const embed = trimmed.match(/\/embed\/([a-zA-Z0-9_-]{11})/);
+  if (embed && embed[1]) return embed[1];
+  const live = trimmed.match(/\/live\/([a-zA-Z0-9_-]{11})/);
+  if (live && live[1]) return live[1];
+  const gen = trimmed.match(/(?:[\/=])([a-zA-Z0-9_-]{11})(?:[?&#/]|$)/);
+  if (gen && gen[1]) return gen[1];
+  return trimmed;
+}
+
 app.get(['/api/webtv', '/api/webtv/video'], (req, res) => {
   try {
     const rows = queryAll(`
       SELECT v.*, b.titolo as bando_titolo 
       FROM video_webtv v 
       LEFT JOIN bandi b ON v.bando_id = b.id 
-      ORDER BY v.data_pubblicazione DESC
+      ORDER BY v.id DESC
     `);
-    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.json(rows);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -2713,16 +2732,9 @@ app.post(['/api/webtv/video', '/api/crm/webtv', '/api/crm/webtv/video'], (req, r
   try {
     const titolo = req.body.titolo;
     const urlYoutube = req.body.urlYoutube || req.body.url_youtube || '';
-    let yId = req.body.youtubeId || req.body.youtube_id;
-    if (!yId && urlYoutube) {
-      if (urlYoutube.includes('v=')) {
-        yId = urlYoutube.split('v=')[1].substring(0, 11);
-      } else if (urlYoutube.includes('youtu.be/')) {
-        yId = urlYoutube.split('youtu.be/')[1].substring(0, 11);
-      }
-    }
-    if (!yId) yId = 'dQw4w9WgXcQ';
-    const rubrica = req.body.rubrica || 'Orientamento Bandi';
+    let yId = extractYoutubeIdServer(req.body.youtubeId || req.body.youtube_id || urlYoutube);
+    if (!yId) yId = 'iLNVjQbEXs8';
+    const rubrica = req.body.rubrica || 'Bandi in 2 Minuti';
     const descrizione = req.body.descrizione || '';
     const bandoId = req.body.bandoId || req.body.bando_id || null;
     const pubDate = req.body.dataPubblicazione || req.body.data_pubblicazione || new Date().toISOString().substring(0, 10);
@@ -2730,9 +2742,9 @@ app.post(['/api/webtv/video', '/api/crm/webtv', '/api/crm/webtv/video'], (req, r
     const ins = run(`
       INSERT INTO video_webtv (titolo, url_youtube, youtube_id, rubrica, descrizione, bando_id, data_pubblicazione, views)
       VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-    `, [titolo, urlYoutube, yId, rubrica, descrizione, bandoId, pubDate]);
+    `, [titolo, urlYoutube || `https://www.youtube.com/watch?v=${yId}`, yId, rubrica, descrizione, bandoId, pubDate]);
 
-    res.json({ success: true, id: ins.lastInsertRowid });
+    res.json({ success: true, id: ins.lastInsertRowid, youtube_id: yId });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -2744,10 +2756,13 @@ app.put(['/api/webtv/video/:id', '/api/crm/webtv/:id', '/api/crm/webtv/video/:id
     const { id } = req.params;
     const titolo = req.body.titolo;
     const urlYoutube = req.body.urlYoutube || req.body.url_youtube;
-    const youtubeId = req.body.youtubeId || req.body.youtube_id;
+    let youtubeId = req.body.youtubeId || req.body.youtube_id;
+    if (youtubeId || urlYoutube) {
+      youtubeId = extractYoutubeIdServer(youtubeId || urlYoutube);
+    }
     const rubrica = req.body.rubrica;
     const descrizione = req.body.descrizione;
-    const bandoId = req.body.bandoId || req.body.bando_id;
+    const bandoId = req.body.bandoId !== undefined ? req.body.bandoId : (req.body.bando_id !== undefined ? req.body.bando_id : undefined);
 
     run(`
       UPDATE video_webtv
@@ -2758,9 +2773,10 @@ app.put(['/api/webtv/video/:id', '/api/crm/webtv/:id', '/api/crm/webtv/video/:id
           descrizione = COALESCE(?, descrizione),
           bando_id = COALESCE(?, bando_id)
       WHERE id = ?
-    `, [titolo || null, urlYoutube || null, youtubeId || null, rubrica || null, descrizione || null, bandoId || null, id]);
+    `, [titolo ?? null, urlYoutube ?? null, youtubeId ?? null, rubrica ?? null, descrizione ?? null, bandoId ?? null, id]);
 
-    res.json({ success: true, message: 'Video aggiornato nel database' });
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.json({ success: true, message: 'Video aggiornato con successo nel database' });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -2771,6 +2787,7 @@ app.delete(['/api/webtv/video/:id', '/api/crm/webtv/:id', '/api/crm/webtv/video/
   try {
     const { id } = req.params;
     run('DELETE FROM video_webtv WHERE id = ?', [id]);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.json({ success: true, message: 'Video eliminato con successo dal database' });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
