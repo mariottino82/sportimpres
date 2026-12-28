@@ -22,8 +22,10 @@ import {
   ExternalLink,
   Download,
   Tv,
+  Monitor,
+  Smartphone,
 } from 'lucide-react';
-import { getYoutubeThumbnail, extractYoutubeId } from '../../utils/youtube';
+import { getYoutubeThumbnail, extractYoutubeId, getVideoFormato } from '../../utils/youtube';
 
 interface LandingViewProps {
   onStartBooking: (params?: { userType?: 'IMPRESA' | 'ASPIRANTE'; initialSportelloId?: number; source?: string; grantTitle?: string }) => void;
@@ -187,7 +189,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
       })
       .catch(() => {});
 
-    fetch('/api/webtv/video')
+    fetch('/api/webtv/video', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!isMounted || !Array.isArray(data)) return;
@@ -196,7 +198,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
       .catch(() => {});
 
     setLoadingEventi(true);
-    fetch('/api/eventi')
+    fetch('/api/eventi', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (!isMounted) return;
@@ -220,6 +222,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
           manifesto_url: d.manifesto_url || '',
           locandina_tipo: d.locandina_tipo || (d.manifesto_url?.toLowerCase().endsWith('.pdf') ? 'pdf' : (d.manifesto_url ? 'image' : '')),
           locandina_nome: d.locandina_nome || '',
+          allegato_pdf_url: d.allegato_pdf_url || '',
+          allegato_pdf_nome: d.allegato_pdf_nome || '',
           attivo: d.attivo !== undefined ? d.attivo : 1,
           creato_il: d.creato_il || '',
         }));
@@ -274,6 +278,15 @@ export const LandingView: React.FC<LandingViewProps> = ({
   const areaKey = getSportelloArea(selectedSportello);
   const selectedAreaConfig = AREE[areaKey] || AREE['CB'];
   const latestVideo = videos.length > 0 ? videos[0] : null;
+  const latestVideoIsVertical = latestVideo ? getVideoFormato(latestVideo) === 'VERTICALE' : false;
+  const horizontalVideos = useMemo(
+    () => videos.filter((v) => getVideoFormato(v) !== 'VERTICALE'),
+    [videos]
+  );
+  const verticalReels = useMemo(
+    () => videos.filter((v) => getVideoFormato(v) === 'VERTICALE'),
+    [videos]
+  );
 
   return (
     <div className="flex flex-col min-h-screen bg-slate-50 text-slate-900">
@@ -420,82 +433,169 @@ export const LandingView: React.FC<LandingViewProps> = ({
               <div
                 id="hero-webtv"
                 onClick={handleWebTvClick}
-                className="group relative aspect-video overflow-hidden cursor-pointer bg-slate-950"
+                className={`group relative overflow-hidden cursor-pointer bg-slate-950 ${
+                  latestVideo && latestVideoIsVertical
+                    ? 'min-h-[268px] sm:min-h-[285px] flex items-center gap-3.5 sm:gap-5 p-4 sm:p-5'
+                    : 'aspect-video'
+                }`}
               >
-                {latestVideo ? (
+                {latestVideo && latestVideoIsVertical ? (
                   <>
+                    {/* Sfondo sfocato per riempire con eleganza la card orizzontale */}
                     <img
                       src={getYoutubeThumbnail(latestVideo.youtube_id || latestVideo.url_youtube)}
-                      alt={latestVideo.titolo}
-                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src =
-                          'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
-                      }}
+                      alt=""
+                      aria-hidden="true"
+                      className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-40 pointer-events-none"
                     />
-                    {/* Dark gradient overlay per garantire massima leggibilità del testo */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/45 to-slate-950/25 group-hover:via-slate-950/35 transition-colors pointer-events-none"></div>
+                    <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/78 to-slate-950/88 pointer-events-none"></div>
+
+                    {/* Testo a sinistra */}
+                    <div className="relative z-10 flex-1 min-w-0 flex flex-col justify-between self-stretch py-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md">
+                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+                          <span>Ultimo Video</span>
+                        </div>
+                        <span className="px-2 py-1 rounded-full bg-slate-900/85 text-white/95 text-[10px] font-bold uppercase tracking-wider border border-white/20 inline-flex items-center gap-1">
+                          <Smartphone className="w-3 h-3 text-sky-300" />
+                          <span>Reel 9:16</span>
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5 my-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-[.16em] text-sky-300 truncate">
+                            {latestVideo.rubrica}
+                          </span>
+                          {latestVideo.data_pubblicazione && (
+                            <span className="text-[10px] text-white/70">
+                              • {new Date(latestVideo.data_pubblicazione).toLocaleDateString('it-IT')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-display font-extrabold text-white text-base sm:text-lg leading-tight line-clamp-3 drop-shadow-md">
+                          {latestVideo.titolo}
+                        </div>
+                        {latestVideo.descrizione && (
+                          <div className="hidden sm:block text-white/80 text-[11px] leading-snug line-clamp-2 drop-shadow-sm">
+                            {latestVideo.descrizione}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between text-white/85 text-[10px] font-semibold">
+                        <div className="flex items-center gap-1.5">
+                          <Play className="w-3 h-3 fill-white" />
+                          <span className="font-mono">Guarda reel</span>
+                        </div>
+                        <span className="px-1.5 py-0.5 rounded bg-black/60 border border-white/25 text-[9px]">YouTube</span>
+                      </div>
+                    </div>
+
+                    {/* Anteprima verticale 9:16 integra a destra */}
+                    <div className="relative z-10 w-[112px] sm:w-[136px] aspect-[9/16] rounded-xl overflow-hidden shadow-2xl shadow-black/60 ring-1 ring-white/25 bg-black shrink-0">
+                      <img
+                        src={getYoutubeThumbnail(latestVideo.youtube_id || latestVideo.url_youtube)}
+                        alt={latestVideo.titolo}
+                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src =
+                            'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                        }}
+                      />
+                      <div className="absolute inset-0 bg-slate-950/20 group-hover:bg-slate-950/5 transition-colors flex items-center justify-center">
+                        <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white/95 shadow-2xl shadow-black/50 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
+                          <Play className="w-5 h-5 ml-0.5 text-red-600 fill-red-600" />
+                        </span>
+                      </div>
+                    </div>
                   </>
                 ) : (
                   <>
-                    {/* Background ambient lighting - fallback gradient */}
-                    <div className="absolute inset-0 bg-gradient-to-tr from-purple-950/80 via-slate-950 to-indigo-950/80 pointer-events-none"></div>
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,.08)_1px,transparent_0)] bg-[size:14px_14px]"></div>
+                    {latestVideo ? (
+                      <>
+                        <img
+                          src={getYoutubeThumbnail(latestVideo.youtube_id || latestVideo.url_youtube)}
+                          alt={latestVideo.titolo}
+                          className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                          }}
+                        />
+                        {/* Dark gradient overlay per garantire massima leggibilità del testo */}
+                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/45 to-slate-950/25 group-hover:via-slate-950/35 transition-colors pointer-events-none"></div>
+                      </>
+                    ) : (
+                      <>
+                        {/* Background ambient lighting - fallback gradient */}
+                        <div className="absolute inset-0 bg-gradient-to-tr from-purple-950/80 via-slate-950 to-indigo-950/80 pointer-events-none"></div>
+                        <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,.08)_1px,transparent_0)] bg-[size:14px_14px]"></div>
+                      </>
+                    )}
+
+                    {/* Badge top-left & top-right */}
+                    <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+                      <span>{latestVideo ? 'Ultimo Video' : 'In evidenza'}</span>
+                    </div>
+                    <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-slate-950/85 backdrop-blur-xs text-white/95 text-[10px] font-bold uppercase tracking-wider border border-white/20 shadow-md inline-flex items-center gap-1">
+                      {latestVideo ? (
+                        <>
+                          <Monitor className="w-3 h-3 text-sky-300" />
+                          <span>Video 16:9</span>
+                        </>
+                      ) : (
+                        <span>Puntata 1</span>
+                      )}
+                    </div>
+
+                    {/* Video Info text */}
+                    <div className="absolute left-4 bottom-11 max-w-[65%] z-10">
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[.18em] text-sky-300 drop-shadow-sm truncate">
+                          {latestVideo?.rubrica || 'Sportello Imprese'}
+                        </span>
+                        {latestVideo?.data_pubblicazione && (
+                          <span className="text-[9px] text-white/70">
+                            • {new Date(latestVideo.data_pubblicazione).toLocaleDateString('it-IT')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-display font-extrabold text-white text-base sm:text-lg lg:text-xl leading-tight line-clamp-2 drop-shadow-md">
+                        {latestVideo ? latestVideo.titolo : '12 sportelli al servizio della tua impresa'}
+                      </div>
+                      <div className="hidden sm:block text-white/80 text-[11px] mt-1 leading-snug line-clamp-2 drop-shadow-sm">
+                        {latestVideo ? latestVideo.descrizione : 'Come funziona il servizio gratuito e come prenotare un appuntamento in meno di 3 minuti'}
+                      </div>
+                    </div>
+
+                    {/* Big Center-Right Play Button */}
+                    <div className="absolute right-[8%] sm:right-[10%] top-1/2 -translate-y-[60%] flex items-center justify-center z-10">
+                      <span className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/95 shadow-2xl shadow-black/50 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
+                        <Play className="w-6 h-6 sm:w-7 sm:h-7 ml-1 text-red-600 fill-red-600" />
+                      </span>
+                    </div>
+
+                    {/* Player Bottom Bar */}
+                    <div className="absolute left-0 right-0 bottom-0 px-3 pb-2.5 pt-6 bg-gradient-to-t from-black/80 to-transparent">
+                      <div className="h-1 rounded-full bg-white/20 overflow-hidden mb-2">
+                        <div className="h-full w-0 bg-red-500 transition-all duration-700 group-hover:w-[15%]"></div>
+                      </div>
+                      <div className="flex items-center justify-between text-white/80 text-[10px] font-semibold">
+                        <div className="flex items-center gap-2">
+                          <Play className="w-3 h-3 fill-white" />
+                          <span className="font-mono">Guarda video</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded bg-black/60 border border-white/30 text-[9px]">YouTube</span>
+                          <span className="px-1 rounded border border-white/40 text-[9px]">HD</span>
+                        </div>
+                      </div>
+                    </div>
                   </>
                 )}
-
-                {/* Badge top-left & top-right */}
-                <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md">
-                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
-                  <span>{latestVideo ? 'Ultimo Video' : 'In evidenza'}</span>
-                </div>
-                <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-slate-950/85 backdrop-blur-xs text-white/95 text-[10px] font-bold uppercase tracking-wider border border-white/20 shadow-md">
-                  {latestVideo?.rubrica || 'Puntata 1'}
-                </div>
-
-                {/* Video Info text */}
-                <div className="absolute left-4 bottom-11 max-w-[65%] z-10">
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[.18em] text-sky-300 drop-shadow-sm truncate">
-                      {latestVideo?.rubrica || 'Sportello Imprese'}
-                    </span>
-                    {latestVideo?.data_pubblicazione && (
-                      <span className="text-[9px] text-white/70">
-                        • {new Date(latestVideo.data_pubblicazione).toLocaleDateString('it-IT')}
-                      </span>
-                    )}
-                  </div>
-                  <div className="font-display font-extrabold text-white text-base sm:text-lg lg:text-xl leading-tight line-clamp-2 drop-shadow-md">
-                    {latestVideo ? latestVideo.titolo : '12 sportelli al servizio della tua impresa'}
-                  </div>
-                  <div className="hidden sm:block text-white/80 text-[11px] mt-1 leading-snug line-clamp-2 drop-shadow-sm">
-                    {latestVideo ? latestVideo.descrizione : 'Come funziona il servizio gratuito e come prenotare un appuntamento in meno di 3 minuti'}
-                  </div>
-                </div>
-
-                {/* Big Center-Right Play Button */}
-                <div className="absolute right-[8%] sm:right-[10%] top-1/2 -translate-y-[60%] flex items-center justify-center z-10">
-                  <span className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/95 shadow-2xl shadow-black/50 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
-                    <Play className="w-6 h-6 sm:w-7 sm:h-7 ml-1 text-red-600 fill-red-600" />
-                  </span>
-                </div>
-
-                {/* Player Bottom Bar */}
-                <div className="absolute left-0 right-0 bottom-0 px-3 pb-2.5 pt-6 bg-gradient-to-t from-black/80 to-transparent">
-                  <div className="h-1 rounded-full bg-white/20 overflow-hidden mb-2">
-                    <div className="h-full w-0 bg-red-500 transition-all duration-700 group-hover:w-[15%]"></div>
-                  </div>
-                  <div className="flex items-center justify-between text-white/80 text-[10px] font-semibold">
-                    <div className="flex items-center gap-2">
-                      <Play className="w-3 h-3 fill-white" />
-                      <span className="font-mono">Guarda video</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-1.5 py-0.5 rounded bg-black/60 border border-white/30 text-[9px]">YouTube</span>
-                      <span className="px-1 rounded border border-white/40 text-[9px]">HD</span>
-                    </div>
-                  </div>
-                </div>
 
                 {/* Preview Info Modal overlay */}
                 {webtvPreviewOpen && (
@@ -615,7 +715,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div id="eventi-grid" className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {filteredEventi.map((evento, idx) => {
               const evDate = new Date(evento.data);
-              const isClickable = Boolean(evento.hasManifesto || evento.manifesto_url);
+              const isClickable = Boolean(evento.hasManifesto || evento.manifesto_url || evento.allegato_pdf_url);
 
               return (
                 <article
@@ -729,6 +829,37 @@ export const LandingView: React.FC<LandingViewProps> = ({
                           </div>
                         </div>
                       )
+                    )}
+                    {/* Allegato PDF scaricabile (separato dalla locandina) */}
+                    {evento.allegato_pdf_url && (
+                      <a
+                        href={
+                          evento.id && evento.allegato_pdf_url.startsWith('/uploads/')
+                            ? `/api/eventi/${evento.id}/pdf`
+                            : evento.allegato_pdf_url
+                        }
+                        download={evento.allegato_pdf_nome || 'documento.pdf'}
+                        target={evento.allegato_pdf_url.startsWith('/uploads/') ? undefined : '_blank'}
+                        rel={evento.allegato_pdf_url.startsWith('/uploads/') ? undefined : 'noopener noreferrer'}
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-3 p-2.5 rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100/80 hover:border-red-300 flex items-center gap-2.5 shadow-2xs transition-all"
+                        title={`Scarica ${evento.allegato_pdf_nome || 'documento.pdf'}`}
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-red-600 text-white flex items-center justify-center shrink-0">
+                          <FileText className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-bold text-slate-800 truncate">
+                            {evento.allegato_pdf_nome || 'Documento allegato.pdf'}
+                          </div>
+                          <div className="text-[10px] text-red-700 font-semibold">
+                            Scarica PDF
+                          </div>
+                        </div>
+                        <div className="shrink-0 w-7 h-7 rounded-lg bg-white border border-red-200 flex items-center justify-center text-red-600">
+                          <Download className="w-3.5 h-3.5" />
+                        </div>
+                      </a>
                     )}
                   </div>
 
@@ -1042,99 +1173,148 @@ export const LandingView: React.FC<LandingViewProps> = ({
             </div>
           </div>
 
-          {/* Griglia video cards con fermo immagine in anteprima */}
+          {/* Griglie separate per formato: Video 16:9 orizzontali e Reel 9:16 verticali */}
           {videos.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {videos.map((v) => {
-                const cleanId = extractYoutubeId(v.youtube_id || v.url_youtube);
-                const thumbUrl = getYoutubeThumbnail(cleanId);
-                const handleOpen = () => {
-                  if (onOpenWebTvModal) onOpenWebTvModal(v);
-                  else if (onWatchVideo) onWatchVideo(v);
+            <div className="space-y-8">
+              {(() => {
+                const renderCard = (v: WebTvVideo, isVertical: boolean) => {
+                  const cleanId = extractYoutubeId(v.youtube_id || v.url_youtube);
+                  const thumbUrl = getYoutubeThumbnail(cleanId);
+                  const handleOpen = () => {
+                    if (onOpenWebTvModal) onOpenWebTvModal(v);
+                    else if (onWatchVideo) onWatchVideo(v);
+                  };
+
+                  return (
+                    <div
+                      key={v.id}
+                      onClick={handleOpen}
+                      className="group bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs hover:shadow-xl hover:border-slate-300 transition-all flex flex-col justify-between cursor-pointer"
+                    >
+                      <div>
+                        {/* Freeze-frame thumbnail nel formato corretto (16:9 o 9:16) */}
+                        <div className={`${isVertical ? 'aspect-[9/16]' : 'aspect-video'} bg-slate-900 relative overflow-hidden`}>
+                          <img
+                            src={thumbUrl}
+                            alt={v.titolo}
+                            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src =
+                                'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                            }}
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-slate-950/20 group-hover:from-slate-950/50 transition-colors flex items-center justify-center">
+                            <div className="w-12 h-12 rounded-full bg-red-600 group-hover:bg-red-500 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                              <Play className="w-5 h-5 ml-0.5 fill-white text-white" />
+                            </div>
+                          </div>
+
+                          {/* Top tag rubrica */}
+                          <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-xs text-white border border-white/20 truncate">
+                              {v.rubrica}
+                            </span>
+                            <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-950/80 backdrop-blur-xs text-white border border-white/20 inline-flex items-center gap-1">
+                              {isVertical ? (
+                                <>
+                                  <Smartphone className="w-3 h-3 text-sky-300" />
+                                  <span>9:16</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Monitor className="w-3 h-3 text-sky-300" />
+                                  <span>16:9</span>
+                                </>
+                              )}
+                            </span>
+                          </div>
+
+                          {/* Bottom right YouTube tag */}
+                          <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-black/75 text-[10px] text-white font-mono">
+                            YouTube
+                          </div>
+                        </div>
+
+                        {/* Video details */}
+                        <div className="p-4 sm:p-5 space-y-2">
+                          <div className="text-[11px] text-slate-400 font-medium">
+                            Pubblicato il {new Date(v.data_pubblicazione).toLocaleDateString('it-IT')}
+                          </div>
+
+                          <h3 className="font-bold text-slate-900 group-hover:text-sky-700 transition-colors text-sm sm:text-base leading-snug line-clamp-2">
+                            {v.titolo}
+                          </h3>
+
+                          {v.descrizione && (
+                            <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                              {v.descrizione}
+                            </p>
+                          )}
+
+                          {v.bando_titolo && (
+                            <div className="mt-2 p-2 rounded-lg bg-sky-50 border border-sky-100 text-[11px] text-sky-800 font-semibold truncate">
+                              Bando: {v.bando_titolo}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Bottom CTA row */}
+                      <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs gap-2">
+                        <span className="font-bold text-sky-700 group-hover:text-sky-900 inline-flex items-center gap-1.5 shrink-0">
+                          <Play className="w-3.5 h-3.5 fill-sky-700 group-hover:fill-sky-900 text-sky-700 group-hover:text-sky-900" />
+                          <span>{isVertical ? 'Guarda reel' : 'Guarda video'}</span>
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onStartBooking({ grantTitle: v.bando_titolo || v.titolo });
+                          }}
+                          className="text-[11px] font-bold text-slate-600 hover:text-sky-700 hover:underline px-2 py-1 rounded-lg hover:bg-white transition-colors cursor-pointer shrink-0"
+                        >
+                          Approfondisci →
+                        </button>
+                      </div>
+                    </div>
+                  );
                 };
 
                 return (
-                  <div
-                    key={v.id}
-                    onClick={handleOpen}
-                    className="group bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs hover:shadow-xl hover:border-slate-300 transition-all flex flex-col justify-between cursor-pointer"
-                  >
-                    <div>
-                      {/* Freeze-frame thumbnail with play overlay */}
-                      <div className="aspect-video bg-slate-900 relative overflow-hidden">
-                        <img
-                          src={thumbUrl}
-                          alt={v.titolo}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src =
-                              'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
-                          }}
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-slate-950/20 group-hover:from-slate-950/50 transition-colors flex items-center justify-center">
-                          <div className="w-12 h-12 rounded-full bg-red-600 group-hover:bg-red-500 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
-                            <Play className="w-5 h-5 ml-0.5 fill-white text-white" />
-                          </div>
-                        </div>
-
-                        {/* Top tag rubrica */}
-                        <div className="absolute top-2.5 left-2.5">
-                          <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-xs text-white border border-white/20">
-                            {v.rubrica}
-                          </span>
-                        </div>
-
-                        {/* Bottom right YouTube tag */}
-                        <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-black/75 text-[10px] text-white font-mono">
-                          YouTube
-                        </div>
-                      </div>
-
-                      {/* Video details */}
-                      <div className="p-4 sm:p-5 space-y-2">
-                        <div className="text-[11px] text-slate-400 font-medium">
-                          Pubblicato il {new Date(v.data_pubblicazione).toLocaleDateString('it-IT')}
-                        </div>
-
-                        <h3 className="font-bold text-slate-900 group-hover:text-sky-700 transition-colors text-sm sm:text-base leading-snug line-clamp-2">
-                          {v.titolo}
-                        </h3>
-
-                        {v.descrizione && (
-                          <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
-                            {v.descrizione}
-                          </p>
-                        )}
-
-                        {v.bando_titolo && (
-                          <div className="mt-2 p-2 rounded-lg bg-sky-50 border border-sky-100 text-[11px] text-sky-800 font-semibold truncate">
-                            Bando: {v.bando_titolo}
+                  <>
+                    {horizontalVideos.length > 0 && (
+                      <div className="space-y-4">
+                        {verticalReels.length > 0 && (
+                          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                            <Monitor className="w-4 h-4 text-sky-700" />
+                            <span>Video (16:9)</span>
+                            <span className="text-slate-400 font-semibold">({horizontalVideos.length})</span>
                           </div>
                         )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                          {horizontalVideos.map((v) => renderCard(v, false))}
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    {/* Bottom CTA row */}
-                    <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs">
-                      <span className="font-bold text-sky-700 group-hover:text-sky-900 inline-flex items-center gap-1.5">
-                        <Play className="w-3.5 h-3.5 fill-sky-700 group-hover:fill-sky-900 text-sky-700 group-hover:text-sky-900" />
-                        <span>Guarda video</span>
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onStartBooking({ grantTitle: v.bando_titolo || v.titolo });
-                        }}
-                        className="text-[11px] font-bold text-slate-600 hover:text-sky-700 hover:underline px-2 py-1 rounded-lg hover:bg-white transition-colors cursor-pointer"
-                      >
-                        Approfondisci →
-                      </button>
-                    </div>
-                  </div>
+                    {verticalReels.length > 0 && (
+                      <div className="space-y-4">
+                        {horizontalVideos.length > 0 && (
+                          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                            <Smartphone className="w-4 h-4 text-sky-700" />
+                            <span>Reel (9:16)</span>
+                            <span className="text-slate-400 font-semibold">({verticalReels.length})</span>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+                          {verticalReels.map((v) => renderCard(v, true))}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 );
-              })}
+              })()}
             </div>
           ) : (
             <div className="p-8 text-center bg-white rounded-2xl border border-slate-200">
@@ -1295,7 +1475,16 @@ export const LandingView: React.FC<LandingViewProps> = ({
           Boolean(manifestoEvent.manifesto_url && /\.(jpe?g|png|webp)($|\?)/i.test(manifestoEvent.manifesto_url)) ||
           Boolean(manifestoEvent.manifesto_url?.startsWith('data:image/'));
 
-        const hasPoster = Boolean(manifestoEvent.manifesto_url && (isPdf || isImage));
+        const hasAllegatoPdf = Boolean(manifestoEvent.allegato_pdf_url);
+        const hasPoster = Boolean((manifestoEvent.manifesto_url && (isPdf || isImage)) || hasAllegatoPdf);
+        const manifestoDownloadHref =
+          manifestoEvent.id && manifestoEvent.manifesto_url?.startsWith('/uploads/')
+            ? `/api/eventi/${manifestoEvent.id}/pdf?source=manifesto`
+            : manifestoEvent.manifesto_url;
+        const allegatoDownloadHref =
+          manifestoEvent.id && manifestoEvent.allegato_pdf_url?.startsWith('/uploads/')
+            ? `/api/eventi/${manifestoEvent.id}/pdf`
+            : manifestoEvent.allegato_pdf_url;
 
         return (
           <div
@@ -1352,9 +1541,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
                         </span>
                       </div>
                       <a
-                        href={manifestoEvent.manifesto_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        href={manifestoDownloadHref}
+                        download={manifestoEvent.locandina_nome || 'locandina.pdf'}
+                        target={manifestoEvent.manifesto_url.startsWith('/uploads/') ? undefined : '_blank'}
+                        rel={manifestoEvent.manifesto_url.startsWith('/uploads/') ? undefined : 'noopener noreferrer'}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs transition-colors shrink-0"
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -1390,6 +1580,58 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Ingrandisci</span>
                     </a>
+                  </div>
+                )}
+
+                {/* Documento PDF Allegato scaricabile */}
+                {hasAllegatoPdf && manifestoEvent.allegato_pdf_url && (
+                  <div className="bg-white rounded-2xl border border-red-200 overflow-hidden shadow-xs">
+                    <div className="px-4 py-3 bg-red-50/80 border-b border-red-100 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+                          <FileText className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-red-700">
+                            Documento PDF allegato
+                          </div>
+                          <div className="text-xs font-bold text-slate-900 truncate">
+                            {manifestoEvent.allegato_pdf_nome || 'documento.pdf'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <a
+                          href={manifestoEvent.allegato_pdf_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Apri</span>
+                        </a>
+                        <a
+                          href={allegatoDownloadHref}
+                          download={manifestoEvent.allegato_pdf_nome || 'documento.pdf'}
+                          target={manifestoEvent.allegato_pdf_url.startsWith('/uploads/') ? undefined : '_blank'}
+                          rel={manifestoEvent.allegato_pdf_url.startsWith('/uploads/') ? undefined : 'noopener noreferrer'}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Scarica PDF</span>
+                        </a>
+                      </div>
+                    </div>
+
+                    {!isPdf && !isImage && (
+                      <div className="p-2 sm:p-3 bg-slate-100">
+                        <iframe
+                          src={manifestoEvent.allegato_pdf_url}
+                          className="w-full h-80 sm:h-96 rounded-xl border border-slate-200 bg-white"
+                          title={manifestoEvent.allegato_pdf_nome || 'Documento PDF allegato'}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 

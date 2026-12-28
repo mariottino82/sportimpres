@@ -218,7 +218,8 @@ function initTables(db: Database.Database) {
       descrizione TEXT NOT NULL,
       bando_id INTEGER,
       data_pubblicazione TEXT NOT NULL,
-      views INTEGER DEFAULT 0
+      views INTEGER DEFAULT 0,
+      formato TEXT NOT NULL DEFAULT 'ORIZZONTALE' CHECK(formato IN ('ORIZZONTALE', 'VERTICALE'))
     );
 
     CREATE TABLE IF NOT EXISTS qr_codes (
@@ -266,6 +267,8 @@ function initTables(db: Database.Database) {
       bottone TEXT DEFAULT 'Scopri',
       link TEXT DEFAULT '',
       manifesto_url TEXT DEFAULT '',
+      allegato_pdf_url TEXT DEFAULT '',
+      allegato_pdf_nome TEXT DEFAULT '',
       attivo INTEGER DEFAULT 1,
       creato_il TEXT NOT NULL
     );
@@ -275,6 +278,7 @@ function initTables(db: Database.Database) {
   migrateBandiColumns(db);
   migrateEventiColumns(db);
   migrateProfiloColumns(db);
+  migrateVideoWebTvColumns(db);
   seedCrmOperatori(db);
   seedInitialData(db);
   seedEventi(db);
@@ -548,9 +552,31 @@ function migrateEventiColumns(db: Database.Database) {
       if (!colNames.includes('locandina_nome')) {
         db.exec("ALTER TABLE eventi ADD COLUMN locandina_nome TEXT DEFAULT ''");
       }
+      if (!colNames.includes('allegato_pdf_url')) {
+        db.exec("ALTER TABLE eventi ADD COLUMN allegato_pdf_url TEXT DEFAULT ''");
+      }
+      if (!colNames.includes('allegato_pdf_nome')) {
+        db.exec("ALTER TABLE eventi ADD COLUMN allegato_pdf_nome TEXT DEFAULT ''");
+      }
     }
   } catch (e) {
     console.warn('Eventi migration warning:', e);
+  }
+}
+
+function migrateVideoWebTvColumns(db: Database.Database) {
+  try {
+    const cols = db.pragma('table_info(video_webtv)') as Array<{ name: string }>;
+    if (cols && cols.length) {
+      const colNames = cols.map(c => c.name);
+      if (!colNames.includes('formato')) {
+        db.exec("ALTER TABLE video_webtv ADD COLUMN formato TEXT NOT NULL DEFAULT 'ORIZZONTALE'");
+        // Backfill una tantum: imposta come VERTICALE i video già salvati con link /shorts/
+        db.exec("UPDATE video_webtv SET formato = 'VERTICALE' WHERE LOWER(url_youtube) LIKE '%/shorts/%'");
+      }
+    }
+  } catch (e) {
+    console.warn('video_webtv migration warning:', e);
   }
 }
 

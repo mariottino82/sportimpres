@@ -19,8 +19,10 @@ import {
   Zap,
   Copy,
   Check,
-  ExternalLink
+  ExternalLink,
+  FileSpreadsheet
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { NuovoAppuntamentoModal } from './NuovoAppuntamentoModal';
 
 interface AgendaViewProps {
@@ -50,7 +52,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({ role, onOpenUser360 }) =
 
   // Filters
   const [selectedSportelloId, setSelectedSportelloId] = useState<string>('all');
-  const [selectedDate, setSelectedDate] = useState<string>('');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
   const [selectedState, setSelectedState] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -97,20 +100,54 @@ export const AgendaView: React.FC<AgendaViewProps> = ({ role, onOpenUser360 }) =
     }
   };
 
+  const formatLocalIsoDate = (d: Date) => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
+  const formatItDate = (iso: string) => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+    const [y, m, d] = iso.split('-');
+    return `${d}/${m}/${y}`;
+  };
+
+  const handleSetToday = () => {
+    const today = formatLocalIsoDate(new Date());
+    setDateFrom(today);
+    setDateTo(today);
+  };
+
+  const handleSetCurrentMonth = () => {
+    const now = new Date();
+    const first = new Date(now.getFullYear(), now.getMonth(), 1);
+    const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    setDateFrom(formatLocalIsoDate(first));
+    setDateTo(formatLocalIsoDate(last));
+  };
+
+  const handleClearDates = () => {
+    setDateFrom('');
+    setDateTo('');
+  };
+
   const fetchAgenda = () => {
     setLoading(true);
-    let url = '/api/crm/agenda?';
-    if (selectedSportelloId !== 'all') url += `sportelloId=${selectedSportelloId}&`;
-    if (selectedDate) url += `date=${selectedDate}&`;
-    if (selectedState !== 'all') url += `stato=${selectedState}&`;
+    const params = new URLSearchParams();
+    if (selectedSportelloId !== 'all') params.set('sportelloId', selectedSportelloId);
+    if (dateFrom) params.set('dateFrom', dateFrom);
+    if (dateTo) params.set('dateTo', dateTo);
+    if (selectedState !== 'all') params.set('stato', selectedState);
 
-    fetch(url)
+    fetch(`/api/crm/agenda?${params.toString()}`, { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
-        setAppointments(data);
+        setAppointments(Array.isArray(data) ? data : []);
         setLoading(false);
       })
-      .catch(console.error);
+      .catch((err) => {
+        console.error(err);
+        setLoading(false);
+      });
   };
 
   const handleDeleteAppointmentConfirm = async () => {
@@ -139,7 +176,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({ role, onOpenUser360 }) =
 
   useEffect(() => {
     fetchAgenda();
-  }, [selectedSportelloId, selectedDate, selectedState]);
+  }, [selectedSportelloId, dateFrom, dateTo, selectedState]);
 
   const handleUpdateStatus = async () => {
     if (!selectedApptForStatus) return;
@@ -207,6 +244,83 @@ export const AgendaView: React.FC<AgendaViewProps> = ({ role, onOpenUser360 }) =
     );
   });
 
+  const handleExportXlsx = () => {
+    if (filteredAppts.length === 0) return;
+
+    const rows = filteredAppts.map((appt) => {
+      const dt = appt.data_ora ? new Date(appt.data_ora) : null;
+      const isValidDate = dt && !Number.isNaN(dt.getTime());
+      return {
+        'Codice': appt.codice || '',
+        'Data': isValidDate ? dt.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }) : (appt.data_ora || ''),
+        'Ora': isValidDate ? dt.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '',
+        'Tipo Utente': appt.utente_tipo || '',
+        'Utente / Impresa': getApptDisplayName(appt),
+        'P.IVA': appt.impresa_piva || '',
+        'Email': appt.utente_email || '',
+        'Telefono': appt.utente_telefono || '',
+        'Sportello': appt.sportello_nome || '',
+        'Comune Sportello': appt.sportello_comune || '',
+        'Modalità': appt.modalita || '',
+        'Stato': appt.stato || '',
+        'Categoria Bisogno': appt.categoria_bisogno || '',
+        'Motivo': appt.motivo_testo || '',
+        'Durata (min)': appt.durata_minuti ?? '',
+        'Esito Follow-up': appt.followup_esito || '',
+        'Data Follow-up': appt.followup_date || '',
+        'Link Videocall': appt.videocall_link || '',
+        'Note Operatore': appt.note_operatore || '',
+      };
+    });
+
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+    worksheet['!cols'] = [
+      { wch: 16 }, // Codice
+      { wch: 12 }, // Data
+      { wch: 8 },  // Ora
+      { wch: 12 }, // Tipo Utente
+      { wch: 28 }, // Utente / Impresa
+      { wch: 15 }, // P.IVA
+      { wch: 26 }, // Email
+      { wch: 15 }, // Telefono
+      { wch: 28 }, // Sportello
+      { wch: 16 }, // Comune Sportello
+      { wch: 12 }, // Modalità
+      { wch: 18 }, // Stato
+      { wch: 24 }, // Categoria Bisogno
+      { wch: 32 }, // Motivo
+      { wch: 12 }, // Durata
+      { wch: 16 }, // Esito Follow-up
+      { wch: 14 }, // Data Follow-up
+      { wch: 36 }, // Link Videocall
+      { wch: 36 }, // Note Operatore
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Agenda Appuntamenti');
+
+    let suffix = formatLocalIsoDate(new Date());
+    if (dateFrom && dateTo) {
+      suffix = dateFrom === dateTo ? dateFrom : `${dateFrom}_al_${dateTo}`;
+    } else if (dateFrom) {
+      suffix = `dal_${dateFrom}`;
+    } else if (dateTo) {
+      suffix = `fino_al_${dateTo}`;
+    }
+    XLSX.writeFile(workbook, `Agenda_Appuntamenti_${suffix}.xlsx`);
+  };
+
+  const activeRangeLabel = (() => {
+    if (dateFrom && dateTo) {
+      return dateFrom === dateTo
+        ? `del ${formatItDate(dateFrom)}`
+        : `dal ${formatItDate(dateFrom)} al ${formatItDate(dateTo)}`;
+    }
+    if (dateFrom) return `dal ${formatItDate(dateFrom)}`;
+    if (dateTo) return `fino al ${formatItDate(dateTo)}`;
+    return '';
+  })();
+
   return (
     <div className="space-y-6">
       
@@ -244,85 +358,135 @@ export const AgendaView: React.FC<AgendaViewProps> = ({ role, onOpenUser360 }) =
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-        {/* Sportello */}
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Sportello Territoriale</label>
-          <select
-            value={selectedSportelloId}
-            onChange={(e) => setSelectedSportelloId(e.target.value)}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-          >
-            <option value="all">Tutti gli Sportelli ({sportelli.length})</option>
-            {sportelli.map((s) => (
-              <option key={s.id} value={s.id}>{s.comune} - {s.nome}</option>
-            ))}
-          </select>
-        </div>
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs text-xs space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          {/* Sportello */}
+          <div className="lg:col-span-3">
+            <label className="block font-semibold text-slate-700 mb-1">Sportello Territoriale</label>
+            <select
+              value={selectedSportelloId}
+              onChange={(e) => setSelectedSportelloId(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="all">Tutti gli Sportelli ({sportelli.length})</option>
+              {sportelli.map((s) => (
+                <option key={s.id} value={s.id}>{s.comune} - {s.nome}</option>
+              ))}
+            </select>
+          </div>
 
-        {/* Date with quick "Oggi" button */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className="font-semibold text-slate-700">Data Appuntamento</label>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSelectedDate(new Date().toISOString().split('T')[0])}
-                className="text-[10px] font-bold text-sky-700 hover:underline cursor-pointer"
-              >
-                ⚡ Oggi
-              </button>
-              {selectedDate && (
+          {/* Date Range with quick "Oggi" / "Mese" / "Tutte" buttons */}
+          <div className="sm:col-span-2 lg:col-span-4">
+            <div className="flex items-center justify-between mb-1 gap-2">
+              <label className="font-semibold text-slate-700">Intervallo Date</label>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setSelectedDate('')}
-                  className="text-[10px] font-medium text-slate-400 hover:text-slate-600 cursor-pointer"
+                  onClick={handleSetToday}
+                  className="text-[10px] font-bold text-sky-700 hover:underline cursor-pointer"
                 >
-                  • Tutte
+                  Oggi
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={handleSetCurrentMonth}
+                  className="text-[10px] font-bold text-sky-700 hover:underline cursor-pointer"
+                >
+                  Questo mese
+                </button>
+                {(dateFrom || dateTo) && (
+                  <button
+                    type="button"
+                    onClick={handleClearDates}
+                    className="text-[10px] font-medium text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    • Tutte
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="date"
+                aria-label="Data da"
+                title="Data iniziale"
+                value={dateFrom}
+                max={dateTo || undefined}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+              />
+              <input
+                type="date"
+                aria-label="Data a"
+                title="Data finale"
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+              />
             </div>
           </div>
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-          />
-        </div>
 
-        {/* State */}
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Stato Incontro</label>
-          <select
-            value={selectedState}
-            onChange={(e) => setSelectedState(e.target.value)}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-          >
-            <option value="all">Tutti gli stati</option>
-            <option value="CONFERMATO">CONFERMATO (In attesa)</option>
-            <option value="SVOLTO">SVOLTO (Effettuato)</option>
-            <option value="FOLLOWUP">FOLLOWUP (In follow-up)</option>
-            <option value="CHIUSO_POSITIVO">CHIUSO_POSITIVO (Esito positivo)</option>
-            <option value="CHIUSO_NEGATIVO">CHIUSO_NEGATIVO</option>
-            <option value="NOSHOW">NOSHOW (Assente)</option>
-            <option value="ANNULLATO">ANNULLATO</option>
-          </select>
-        </div>
-
-        {/* Search */}
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Cerca (Codice, Nome, Azienda)</label>
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cerca..."
-              className="w-full pl-8 pr-3 py-2 border border-slate-300 rounded-lg"
-            />
+          {/* State */}
+          <div className="lg:col-span-2">
+            <label className="block font-semibold text-slate-700 mb-1">Stato Incontro</label>
+            <select
+              value={selectedState}
+              onChange={(e) => setSelectedState(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="all">Tutti gli stati</option>
+              <option value="CONFERMATO">CONFERMATO (In attesa)</option>
+              <option value="SVOLTO">SVOLTO (Effettuato)</option>
+              <option value="FOLLOWUP">FOLLOWUP (In follow-up)</option>
+              <option value="CHIUSO_POSITIVO">CHIUSO_POSITIVO (Esito positivo)</option>
+              <option value="CHIUSO_NEGATIVO">CHIUSO_NEGATIVO</option>
+              <option value="NOSHOW">NOSHOW (Assente)</option>
+              <option value="ANNULLATO">ANNULLATO</option>
+            </select>
           </div>
+
+          {/* Search */}
+          <div className="lg:col-span-3">
+            <label className="block font-semibold text-slate-700 mb-1">Cerca (Codice, Nome, Azienda)</label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cerca..."
+                className="w-full pl-8 pr-3 py-2 border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Summary & XLSX Export Bar */}
+        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[11px] text-slate-600">
+            {loading ? (
+              <span>Aggiornamento elenco...</span>
+            ) : (
+              <span>
+                <strong className="text-slate-900">{filteredAppts.length}</strong>{' '}
+                {filteredAppts.length === 1 ? 'appuntamento trovato' : 'appuntamenti trovati'}
+                {activeRangeLabel && (
+                  <span className="text-slate-500"> • {activeRangeLabel}</span>
+                )}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleExportXlsx}
+            disabled={loading || filteredAppts.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-bold shadow-2xs transition-colors cursor-pointer disabled:cursor-not-allowed"
+            title="Esporta gli appuntamenti filtrati in formato Excel (.xlsx)"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Esporta XLSX</span>
+          </button>
         </div>
       </div>
 

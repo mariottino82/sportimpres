@@ -244,6 +244,18 @@ app.post('/api/upload-locandina', async (req, res) => {
 
     const buffer = Buffer.from(base64Clean, 'base64');
 
+    if (buffer.length > 20 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Il file supera la dimensione massima consentita (20 MB)' });
+    }
+
+    if (fileType === 'pdf' && detectedType !== 'pdf') {
+      return res.status(400).json({ error: 'Sono ammessi solo file in formato PDF' });
+    }
+
+    if (detectedType === 'pdf' && buffer.subarray(0, 4).toString('ascii') !== '%PDF') {
+      return res.status(400).json({ error: 'Il file selezionato non è un documento PDF valido' });
+    }
+
     if (detectedType === 'image') {
       try {
         // Ottimizza e ridimensiona l'immagine principale se enorme (max 1600px width, JPEG qualità 84)
@@ -541,6 +553,8 @@ app.post('/api/eventi', (req, res) => {
       manifesto_url = '',
       locandina_tipo = '',
       locandina_nome = '',
+      allegato_pdf_url = '',
+      allegato_pdf_nome = '',
       attivo = 1
     } = req.body;
 
@@ -549,8 +563,8 @@ app.post('/api/eventi', (req, res) => {
     }
 
     const result = run(`
-      INSERT INTO eventi (data, tipo, titolo, testo, luogo, ora, nota, bottone, link, manifesto_url, locandina_tipo, locandina_nome, attivo, creato_il)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      INSERT INTO eventi (data, tipo, titolo, testo, luogo, ora, nota, bottone, link, manifesto_url, locandina_tipo, locandina_nome, allegato_pdf_url, allegato_pdf_nome, attivo, creato_il)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     `, [
       data,
       tipo,
@@ -564,6 +578,8 @@ app.post('/api/eventi', (req, res) => {
       manifesto_url,
       locandina_tipo,
       locandina_nome,
+      allegato_pdf_url,
+      allegato_pdf_nome,
       attivo ? 1 : 0
     ]);
 
@@ -593,6 +609,8 @@ app.put('/api/eventi/:id', (req, res) => {
       manifesto_url = existing.manifesto_url,
       locandina_tipo = existing.locandina_tipo !== undefined ? existing.locandina_tipo : '',
       locandina_nome = existing.locandina_nome !== undefined ? existing.locandina_nome : '',
+      allegato_pdf_url = existing.allegato_pdf_url !== undefined ? existing.allegato_pdf_url : '',
+      allegato_pdf_nome = existing.allegato_pdf_nome !== undefined ? existing.allegato_pdf_nome : '',
       attivo = existing.attivo
     } = req.body;
 
@@ -600,7 +618,8 @@ app.put('/api/eventi/:id', (req, res) => {
       UPDATE eventi SET
         data = ?, tipo = ?, titolo = ?, testo = ?,
         luogo = ?, ora = ?, nota = ?, bottone = ?,
-        link = ?, manifesto_url = ?, locandina_tipo = ?, locandina_nome = ?, attivo = ?
+        link = ?, manifesto_url = ?, locandina_tipo = ?, locandina_nome = ?,
+        allegato_pdf_url = ?, allegato_pdf_nome = ?, attivo = ?
       WHERE id = ?
     `, [
       data,
@@ -615,12 +634,62 @@ app.put('/api/eventi/:id', (req, res) => {
       manifesto_url,
       locandina_tipo,
       locandina_nome,
+      allegato_pdf_url,
+      allegato_pdf_nome,
       attivo ? 1 : 0,
       id
     ]);
 
     const updated = queryOne('SELECT * FROM eventi WHERE id = ?', [id]);
     res.json(updated);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Download diretto sicuro del PDF allegato (o della locandina PDF) con nome file originale
+app.get('/api/eventi/:id/pdf', (req, res) => {
+  try {
+    const { id } = req.params;
+    const source = req.query.source === 'manifesto' ? 'manifesto' : 'allegato';
+    const row = queryOne(
+      'SELECT manifesto_url, locandina_tipo, locandina_nome, allegato_pdf_url, allegato_pdf_nome FROM eventi WHERE id = ?',
+      [id]
+    );
+    if (!row) return res.status(404).json({ error: 'Evento non trovato' });
+
+    const useManifesto =
+      source === 'manifesto' ||
+      (!row.allegato_pdf_url &&
+        row.manifesto_url &&
+        (row.locandina_tipo === 'pdf' || row.manifesto_url.toLowerCase().endsWith('.pdf')));
+
+    const rawUrl = String(useManifesto ? (row.manifesto_url || '') : (row.allegato_pdf_url || '')).trim();
+    const rawName = String(useManifesto ? (row.locandina_nome || 'locandina.pdf') : (row.allegato_pdf_nome || 'allegato.pdf')).trim();
+
+    if (!rawUrl) {
+      return res.status(404).json({ error: 'Nessun documento PDF disponibile per questa news' });
+    }
+
+    if (rawUrl.startsWith('/uploads/')) {
+      const safeFile = path.basename(rawUrl.split('?')[0]);
+      const baseDir = path.resolve(uploadsDir);
+      const resolvedPath = path.resolve(baseDir, safeFile);
+      if (!resolvedPath.startsWith(baseDir + path.sep) || !fs.existsSync(resolvedPath)) {
+        return res.status(404).json({ error: 'File PDF non trovato sul server' });
+      }
+      let safeDownloadName = rawName.replace(/[\\/:*?"<>|\r\n]+/g, '_').trim() || 'documento.pdf';
+      if (!safeDownloadName.toLowerCase().endsWith('.pdf')) {
+        safeDownloadName += '.pdf';
+      }
+      return res.download(resolvedPath, safeDownloadName);
+    }
+
+    if (/^https?:\/\//i.test(rawUrl)) {
+      return res.redirect(rawUrl);
+    }
+
+    return res.status(400).json({ error: 'Percorso del documento PDF non valido' });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -1519,7 +1588,7 @@ app.delete('/api/crm/auth/users/:id', (req, res) => {
 
 app.get('/api/crm/agenda', (req, res) => {
   try {
-    const { sportelloId, stato, search, date } = req.query;
+    const { sportelloId, stato, search, date, dateFrom, dateTo } = req.query;
     let sql = `
       SELECT a.*, s.nome as sportello_nome, s.comune as sportello_comune,
              u.email as utente_email, u.telefono as utente_telefono, u.tipo as utente_tipo,
@@ -1542,7 +1611,22 @@ app.get('/api/crm/agenda', (req, res) => {
       sql += ' AND a.stato = ?';
       params.push(stato);
     }
-    if (date) {
+    const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+    let fromVal = typeof dateFrom === 'string' && isoDateRe.test(dateFrom) ? dateFrom : '';
+    let toVal = typeof dateTo === 'string' && isoDateRe.test(dateTo) ? dateTo : '';
+    if (fromVal && toVal && fromVal > toVal) {
+      [fromVal, toVal] = [toVal, fromVal];
+    }
+    if (fromVal && toVal) {
+      sql += ' AND date(a.data_ora) >= date(?) AND date(a.data_ora) <= date(?)';
+      params.push(fromVal, toVal);
+    } else if (fromVal) {
+      sql += ' AND date(a.data_ora) >= date(?)';
+      params.push(fromVal);
+    } else if (toVal) {
+      sql += ' AND date(a.data_ora) <= date(?)';
+      params.push(toVal);
+    } else if (typeof date === 'string' && isoDateRe.test(date)) {
       sql += ' AND date(a.data_ora) = date(?)';
       params.push(date);
     }
@@ -2713,6 +2797,18 @@ function extractYoutubeIdServer(input: string | undefined | null): string {
   return trimmed;
 }
 
+function normalizeVideoFormato(input: unknown, fallbackUrl?: string): 'ORIZZONTALE' | 'VERTICALE' {
+  if (typeof input === 'string') {
+    const norm = input.trim().toUpperCase();
+    if (norm === 'VERTICALE' || norm === '9:16' || norm === 'REEL') return 'VERTICALE';
+    if (norm === 'ORIZZONTALE' || norm === '16:9' || norm === 'VIDEO') return 'ORIZZONTALE';
+  }
+  if (fallbackUrl && /\/shorts\//i.test(fallbackUrl)) {
+    return 'VERTICALE';
+  }
+  return 'ORIZZONTALE';
+}
+
 app.get(['/api/webtv', '/api/webtv/video'], (req, res) => {
   try {
     const rows = queryAll(`
@@ -2738,13 +2834,14 @@ app.post(['/api/webtv/video', '/api/crm/webtv', '/api/crm/webtv/video'], (req, r
     const descrizione = req.body.descrizione || '';
     const bandoId = req.body.bandoId || req.body.bando_id || null;
     const pubDate = req.body.dataPubblicazione || req.body.data_pubblicazione || new Date().toISOString().substring(0, 10);
+    const formato = normalizeVideoFormato(req.body.formato, urlYoutube);
 
     const ins = run(`
-      INSERT INTO video_webtv (titolo, url_youtube, youtube_id, rubrica, descrizione, bando_id, data_pubblicazione, views)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-    `, [titolo, urlYoutube || `https://www.youtube.com/watch?v=${yId}`, yId, rubrica, descrizione, bandoId, pubDate]);
+      INSERT INTO video_webtv (titolo, url_youtube, youtube_id, rubrica, descrizione, bando_id, data_pubblicazione, views, formato)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+    `, [titolo, urlYoutube || `https://www.youtube.com/watch?v=${yId}`, yId, rubrica, descrizione, bandoId, pubDate, formato]);
 
-    res.json({ success: true, id: ins.lastInsertRowid, youtube_id: yId });
+    res.json({ success: true, id: ins.lastInsertRowid, youtube_id: yId, formato });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -2763,6 +2860,9 @@ app.put(['/api/webtv/video/:id', '/api/crm/webtv/:id', '/api/crm/webtv/video/:id
     const rubrica = req.body.rubrica;
     const descrizione = req.body.descrizione;
     const bandoId = req.body.bandoId !== undefined ? req.body.bandoId : (req.body.bando_id !== undefined ? req.body.bando_id : undefined);
+    const formato = req.body.formato !== undefined
+      ? normalizeVideoFormato(req.body.formato, urlYoutube)
+      : null;
 
     run(`
       UPDATE video_webtv
@@ -2771,9 +2871,10 @@ app.put(['/api/webtv/video/:id', '/api/crm/webtv/:id', '/api/crm/webtv/video/:id
           youtube_id = COALESCE(?, youtube_id),
           rubrica = COALESCE(?, rubrica),
           descrizione = COALESCE(?, descrizione),
-          bando_id = COALESCE(?, bando_id)
+          bando_id = COALESCE(?, bando_id),
+          formato = COALESCE(?, formato)
       WHERE id = ?
-    `, [titolo ?? null, urlYoutube ?? null, youtubeId ?? null, rubrica ?? null, descrizione ?? null, bandoId ?? null, id]);
+    `, [titolo ?? null, urlYoutube ?? null, youtubeId ?? null, rubrica ?? null, descrizione ?? null, bandoId ?? null, formato, id]);
 
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.json({ success: true, message: 'Video aggiornato con successo nel database' });

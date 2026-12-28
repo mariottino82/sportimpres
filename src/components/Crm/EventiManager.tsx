@@ -22,7 +22,8 @@ import {
   Image as ImageIcon,
   Paperclip,
   Check,
-  AlertCircle
+  AlertCircle,
+  Download
 } from 'lucide-react';
 
 interface EventiManagerProps {
@@ -61,20 +62,25 @@ export const EventiManager: React.FC<EventiManagerProps> = ({
     manifesto_url: '',
     locandina_tipo: '' as 'image' | 'pdf' | '',
     locandina_nome: '',
+    allegato_pdf_url: '',
+    allegato_pdf_nome: '',
     attivo: 1,
   });
 
   const [uploadingLocandina, setUploadingLocandina] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [uploadPdfError, setUploadPdfError] = useState<string | null>(null);
   const [locandinaPreviewModal, setLocandinaPreviewModal] = useState<{ url: string; tipo: 'image' | 'pdf'; titolo: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
 
   const fetchEventi = () => {
     setLoading(true);
-    fetch('/api/eventi?all=true')
+    fetch('/api/eventi?all=true', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         setEventi(Array.isArray(data) ? data : []);
@@ -94,6 +100,7 @@ export const EventiManager: React.FC<EventiManagerProps> = ({
   const handleOpenCreate = () => {
     setEditingId(null);
     setUploadError(null);
+    setUploadPdfError(null);
     setFormData({
       data: new Date().toISOString().split('T')[0],
       tipo: 'EVENTO',
@@ -107,6 +114,8 @@ export const EventiManager: React.FC<EventiManagerProps> = ({
       manifesto_url: '',
       locandina_tipo: '',
       locandina_nome: '',
+      allegato_pdf_url: '',
+      allegato_pdf_nome: '',
       attivo: 1,
     });
     setShowModal(true);
@@ -115,6 +124,7 @@ export const EventiManager: React.FC<EventiManagerProps> = ({
   const handleOpenEdit = (item: EventoCrm) => {
     setEditingId(item.id);
     setUploadError(null);
+    setUploadPdfError(null);
 
     // Rileva tipo locandina da tipo memorizzato o estensione
     let detectedTipo: 'image' | 'pdf' | '' = item.locandina_tipo || '';
@@ -140,6 +150,8 @@ export const EventiManager: React.FC<EventiManagerProps> = ({
       manifesto_url: item.manifesto_url || '',
       locandina_tipo: detectedTipo,
       locandina_nome: item.locandina_nome || (item.manifesto_url ? 'Locandina allegata' : ''),
+      allegato_pdf_url: item.allegato_pdf_url || '',
+      allegato_pdf_nome: item.allegato_pdf_nome || (item.allegato_pdf_url ? 'allegato.pdf' : ''),
       attivo: item.attivo !== undefined ? item.attivo : 1,
     });
     setShowModal(true);
@@ -219,6 +231,71 @@ export const EventiManager: React.FC<EventiManagerProps> = ({
       bottone: prev.bottone === 'Vedi Locandina' || prev.bottone === 'Scarica Locandina PDF' ? 'Scopri' : prev.bottone,
     }));
     setUploadError(null);
+  };
+
+  const handlePdfFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    e.target.value = '';
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      setUploadPdfError('Formato non valido. Seleziona un documento in formato PDF (.pdf).');
+      return;
+    }
+
+    if (file.size > 18 * 1024 * 1024) {
+      setUploadPdfError('Il file PDF è troppo grande. Dimensione massima consentita: 18 MB.');
+      return;
+    }
+
+    setUploadingPdf(true);
+    setUploadPdfError(null);
+
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error('Errore lettura file PDF locale'));
+        reader.readAsDataURL(file);
+      });
+
+      const res = await fetch('/api/upload-locandina', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileName: file.name,
+          fileData: base64,
+          fileType: 'pdf',
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || 'Errore durante il salvataggio del PDF sul server');
+      }
+
+      setFormData((prev) => ({
+        ...prev,
+        allegato_pdf_url: data.url,
+        allegato_pdf_nome: file.name,
+      }));
+    } catch (err: any) {
+      console.error('Allegato PDF upload error:', err);
+      setUploadPdfError(err.message || 'Errore durante il caricamento del file PDF');
+    } finally {
+      setUploadingPdf(false);
+    }
+  };
+
+  const handleRemovePdf = () => {
+    setFormData((prev) => ({
+      ...prev,
+      allegato_pdf_url: '',
+      allegato_pdf_nome: '',
+    }));
+    setUploadPdfError(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -454,31 +531,50 @@ export const EventiManager: React.FC<EventiManagerProps> = ({
                     )}
                   </div>
 
-                  {/* Locandina Indicator Badge */}
-                  {item.manifesto_url && (
-                    <div className="pt-1">
-                      <a
-                        href={item.manifesto_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold px-2.5 py-1 rounded-lg border transition-all ${
-                          item.locandina_tipo === 'pdf' || item.manifesto_url.toLowerCase().endsWith('.pdf')
-                            ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100 hover:border-red-300'
-                            : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300'
-                        }`}
-                      >
-                        {item.locandina_tipo === 'pdf' || item.manifesto_url.toLowerCase().endsWith('.pdf') ? (
-                          <FileText className="w-3.5 h-3.5 text-red-600" />
-                        ) : (
-                          <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
-                        )}
-                        <span>
-                          {item.locandina_tipo === 'pdf' || item.manifesto_url.toLowerCase().endsWith('.pdf')
-                            ? 'Locandina PDF allegata'
-                            : 'Locandina JPEG allegata'}
-                        </span>
-                        <ExternalLink className="w-3 h-3 ml-0.5 opacity-60" />
-                      </a>
+                  {/* Locandina & Allegato PDF Indicator Badges */}
+                  {(item.manifesto_url || item.allegato_pdf_url) && (
+                    <div className="pt-1 flex flex-wrap gap-1.5">
+                      {item.manifesto_url && (
+                        <a
+                          href={item.manifesto_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold px-2.5 py-1 rounded-lg border transition-all ${
+                            item.locandina_tipo === 'pdf' || item.manifesto_url.toLowerCase().endsWith('.pdf')
+                              ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100 hover:border-red-300'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300'
+                          }`}
+                        >
+                          {item.locandina_tipo === 'pdf' || item.manifesto_url.toLowerCase().endsWith('.pdf') ? (
+                            <FileText className="w-3.5 h-3.5 text-red-600" />
+                          ) : (
+                            <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
+                          )}
+                          <span>
+                            {item.locandina_tipo === 'pdf' || item.manifesto_url.toLowerCase().endsWith('.pdf')
+                              ? 'Locandina PDF allegata'
+                              : 'Locandina JPEG allegata'}
+                          </span>
+                          <ExternalLink className="w-3 h-3 ml-0.5 opacity-60" />
+                        </a>
+                      )}
+                      {item.allegato_pdf_url && (
+                        <a
+                          href={
+                            item.allegato_pdf_url.startsWith('/uploads/')
+                              ? `/api/eventi/${item.id}/pdf`
+                              : item.allegato_pdf_url
+                          }
+                          download={item.allegato_pdf_nome || 'documento.pdf'}
+                          target={item.allegato_pdf_url.startsWith('/uploads/') ? undefined : '_blank'}
+                          rel={item.allegato_pdf_url.startsWith('/uploads/') ? undefined : 'noopener noreferrer'}
+                          className="inline-flex items-center gap-1.5 text-[10px] font-extrabold px-2.5 py-1 rounded-lg border bg-red-50 text-red-700 border-red-200 hover:bg-red-100 hover:border-red-300 transition-all"
+                          title={`Scarica ${item.allegato_pdf_nome || 'documento.pdf'}`}
+                        >
+                          <Download className="w-3.5 h-3.5 text-red-600" />
+                          <span className="max-w-[140px] truncate">{item.allegato_pdf_nome || 'PDF scaricabile'}</span>
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>
@@ -843,6 +939,167 @@ export const EventiManager: React.FC<EventiManagerProps> = ({
                       });
                     }}
                     className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-[11px] focus:ring-1 focus:ring-sky-500 bg-white"
+                  />
+                </div>
+              </div>
+
+              {/* Sezione Caricamento Allegato PDF scaricabile (separato dalla locandina) */}
+              <div className="bg-red-50/40 border border-red-200/80 rounded-2xl p-3.5 sm:p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="p-1.5 rounded-lg bg-red-100 text-red-700 shrink-0">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800">
+                        Documento PDF Allegato (Opzionale)
+                      </label>
+                      <span className="text-[11px] text-slate-500">
+                        Allega un bando, avviso, programma o modulo PDF scaricabile dagli utenti
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Input file PDF nascosto */}
+                <input
+                  ref={pdfInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={handlePdfFileSelect}
+                  className="hidden"
+                />
+
+                {formData.allegato_pdf_url ? (
+                  <div className="bg-white rounded-xl border border-red-200 p-3.5 space-y-3 shadow-2xs">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-12 h-12 rounded-xl bg-red-50 border border-red-200 flex flex-col items-center justify-center text-red-600 shrink-0">
+                        <FileText className="w-6 h-6" />
+                        <span className="text-[8px] font-black uppercase tracking-wider mt-0.5">PDF</span>
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-red-100 text-red-700">
+                            Allegato PDF
+                          </span>
+                          <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-0.5">
+                            <Check className="w-3 h-3" /> Pronto per il download
+                          </span>
+                        </div>
+                        <div
+                          className="text-xs font-bold text-slate-800 truncate mt-1"
+                          title={formData.allegato_pdf_nome || 'documento.pdf'}
+                        >
+                          {formData.allegato_pdf_nome || 'documento.pdf'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
+                      <a
+                        href={formData.allegato_pdf_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 bg-white transition-colors cursor-pointer shadow-2xs"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Visualizza</span>
+                      </a>
+                      <a
+                        href={formData.allegato_pdf_url}
+                        download={formData.allegato_pdf_nome || 'documento.pdf'}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 hover:bg-red-50 text-xs font-bold text-red-700 bg-white transition-colors cursor-pointer shadow-2xs"
+                      >
+                        <Download className="w-3.5 h-3.5 text-red-600" />
+                        <span>Scarica</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => pdfInputRef.current?.click()}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 bg-white transition-colors cursor-pointer shadow-2xs"
+                      >
+                        <UploadCloud className="w-3.5 h-3.5 text-sky-600" />
+                        <span>Sostituisci</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemovePdf}
+                        className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-red-600 hover:bg-red-50 text-xs font-bold transition-colors cursor-pointer ml-auto"
+                        title="Rimuovi documento PDF"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Rimuovi</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => pdfInputRef.current?.click()}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const file = e.dataTransfer.files?.[0];
+                      if (file && pdfInputRef.current) {
+                        const dt = new DataTransfer();
+                        dt.items.add(file);
+                        pdfInputRef.current.files = dt.files;
+                        handlePdfFileSelect({ target: pdfInputRef.current } as any);
+                      }
+                    }}
+                    className="border-2 border-dashed border-red-200 hover:border-red-400 rounded-xl p-4 text-center cursor-pointer transition-all bg-white group hover:bg-red-50/30"
+                  >
+                    <div className="flex flex-col items-center justify-center gap-1.5">
+                      <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                        {uploadingPdf ? (
+                          <span className="w-5 h-5 border-2 border-red-600 border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <Paperclip className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-slate-800">
+                          {uploadingPdf
+                            ? 'Caricamento documento PDF in corso...'
+                            : 'Clicca o trascina qui il file PDF da allegare'}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Solo formato <strong>PDF (.pdf)</strong> • max 18 MB
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {uploadPdfError && (
+                  <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                    <span>{uploadPdfError}</span>
+                  </div>
+                )}
+
+                <div className="pt-1">
+                  <div className="text-[10px] text-slate-400 font-semibold mb-1">
+                    Oppure specifica l&apos;URL web diretto del documento PDF:
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="https://.../allegato.pdf"
+                    value={formData.allegato_pdf_url}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      let fallbackName = 'documento.pdf';
+                      if (val) {
+                        const rawLast = val.split('?')[0].split('/').pop() || 'documento.pdf';
+                        fallbackName = rawLast.toLowerCase().endsWith('.pdf') ? rawLast : 'documento.pdf';
+                      }
+                      setFormData({
+                        ...formData,
+                        allegato_pdf_url: val,
+                        allegato_pdf_nome: val ? fallbackName : '',
+                      });
+                    }}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-[11px] focus:ring-1 focus:ring-red-500 bg-white"
                   />
                 </div>
               </div>

@@ -169,6 +169,8 @@ export interface Bando {
   allegati?: BandoAllegato[];
 }
 
+export type VideoFormato = 'ORIZZONTALE' | 'VERTICALE';
+
 export interface WebTvVideo {
   id: number;
   titolo: string;
@@ -180,6 +182,7 @@ export interface WebTvVideo {
   bando_titolo?: string;
   data_pubblicazione: string;
   views: number;
+  formato?: VideoFormato;
 }
 
 export interface QrCodeRecord {
@@ -250,6 +253,8 @@ export interface EventoCrm {
   manifesto_url?: string;
   locandina_tipo?: 'image' | 'pdf' | '';
   locandina_nome?: string;
+  allegato_pdf_url?: string;
+  allegato_pdf_nome?: string;
   attivo: number;
   creato_il?: string;
 }

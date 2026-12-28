@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
-import { WebTvVideo, CrmRole } from '../../types';
+import { WebTvVideo, CrmRole, VideoFormato } from '../../types';
 import { MOLISE_COMUNI } from '../../data/moliseComuni';
 import { Logo, InstitutionalLogosStrip } from '../Logo';
 import {
@@ -21,10 +21,12 @@ import {
   Trash2,
   AlertTriangle,
   Pencil,
-  Play
+  Play,
+  Monitor,
+  Smartphone
 } from 'lucide-react';
 import { HeroShowcaseManager } from './HeroShowcaseManager';
-import { extractYoutubeId, getYoutubeThumbnail } from '../../utils/youtube';
+import { extractYoutubeId, getYoutubeThumbnail, getVideoFormato, isYoutubeShortsUrl } from '../../utils/youtube';
 
 interface QrCodeWebTvViewProps {
   role: CrmRole;
@@ -137,14 +139,24 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
   const [isUpdatingVideo, setIsUpdatingVideo] = useState(false);
   const [videoToDelete, setVideoToDelete] = useState<WebTvVideo | null>(null);
   const [isDeletingVideo, setIsDeletingVideo] = useState(false);
-  const [newVideo, setNewVideo] = useState({
+  const [newVideo, setNewVideo] = useState<{
+    titolo: string;
+    descrizione: string;
+    youtube_id: string;
+    rubrica: string;
+    bando_id: string;
+    bando_titolo: string;
+    formato: VideoFormato;
+  }>({
     titolo: '',
     descrizione: '',
     youtube_id: '',
     rubrica: 'Bandi in 2 Minuti',
     bando_id: '',
-    bando_titolo: ''
+    bando_titolo: '',
+    formato: 'ORIZZONTALE'
   });
+  const [newVideoFormatManuallySet, setNewVideoFormatManuallySet] = useState(false);
 
   const fetchVideos = () => {
     setLoading(true);
@@ -272,18 +284,21 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
           youtube_id: cleanYtId,
           url_youtube: newVideo.youtube_id.startsWith('http')
             ? newVideo.youtube_id
-            : `https://www.youtube.com/watch?v=${cleanYtId}`
+            : `https://www.youtube.com/watch?v=${cleanYtId}`,
+          formato: newVideo.formato
         })
       });
       if (!res.ok) throw new Error('Errore aggiunta video');
       setShowAddVideo(false);
+      setNewVideoFormatManuallySet(false);
       setNewVideo({
         titolo: '',
         descrizione: '',
         youtube_id: '',
         rubrica: 'Bandi in 2 Minuti',
         bando_id: '',
-        bando_titolo: ''
+        bando_titolo: '',
+        formato: 'ORIZZONTALE'
       });
       fetchVideos();
     } catch (err: any) {
@@ -297,6 +312,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
     setIsUpdatingVideo(true);
     try {
       const cleanYtId = extractYoutubeId(editingVideo.youtube_id || editingVideo.url_youtube);
+      const nextFormato: VideoFormato = editingVideo.formato || getVideoFormato(editingVideo);
       const res = await fetch(`/api/crm/webtv/${editingVideo.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -306,7 +322,8 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
           youtube_id: cleanYtId,
           url_youtube: editingVideo.url_youtube || `https://www.youtube.com/watch?v=${cleanYtId}`,
           bando_titolo: editingVideo.bando_titolo,
-          descrizione: editingVideo.descrizione
+          descrizione: editingVideo.descrizione,
+          formato: nextFormato
         })
       });
       if (!res.ok) {
@@ -316,7 +333,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
       setVideos((prev) =>
         prev.map((v) =>
           v.id === editingVideo.id
-            ? { ...v, ...editingVideo, youtube_id: cleanYtId }
+            ? { ...v, ...editingVideo, youtube_id: cleanYtId, formato: nextFormato }
             : v
         )
       );
@@ -349,7 +366,10 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
         <div className="flex items-center gap-3 shrink-0">
           {activeSubTab === 'webtv' && (
             <button
-              onClick={() => setShowAddVideo(true)}
+              onClick={() => {
+                setNewVideoFormatManuallySet(false);
+                setShowAddVideo(true);
+              }}
               className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition-colors"
             >
               <Plus className="w-4 h-4 shrink-0" />
@@ -494,6 +514,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
               const ytUrl = v.url_youtube && v.url_youtube.startsWith('http')
                 ? v.url_youtube
                 : `https://www.youtube.com/watch?v=${cleanId}`;
+              const isVertical = getVideoFormato(v) === 'VERTICALE';
 
               return (
                 <div
@@ -501,21 +522,66 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                   className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between hover:shadow-md transition-shadow"
                 >
                   <div>
-                    {/* Freeze-frame thumbnail with play overlay */}
+                    {/* Freeze-frame thumbnail with play overlay — non taglia i Reel verticali */}
                     <div className="aspect-video bg-slate-900 relative group overflow-hidden">
-                      <img
-                        src={thumbUrl}
-                        alt={v.titolo}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src =
-                            'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
-                        }}
-                      />
-                      <div className="absolute inset-0 bg-slate-950/25 group-hover:bg-slate-950/10 transition-colors flex items-center justify-center">
-                        <div className="w-10 h-10 rounded-full bg-red-600/90 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
-                          <Play className="w-5 h-5 ml-0.5 fill-white text-white" />
-                        </div>
+                      {isVertical ? (
+                        <>
+                          <img
+                            src={thumbUrl}
+                            alt=""
+                            aria-hidden="true"
+                            className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-45"
+                          />
+                          <div className="absolute inset-0 bg-slate-950/35" />
+                          <div className="relative h-full w-full py-2 flex items-center justify-center">
+                            <div className="h-full aspect-[9/16] rounded-lg overflow-hidden shadow-xl ring-1 ring-white/25 relative bg-black">
+                              <img
+                                src={thumbUrl}
+                                alt={v.titolo}
+                                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).src =
+                                    'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                                }}
+                              />
+                              <div className="absolute inset-0 bg-slate-950/20 group-hover:bg-slate-950/5 transition-colors flex items-center justify-center">
+                                <div className="w-9 h-9 rounded-full bg-red-600/90 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                                  <Play className="w-4 h-4 ml-0.5 fill-white text-white" />
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <img
+                            src={thumbUrl}
+                            alt={v.titolo}
+                            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src =
+                                'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                            }}
+                          />
+                          <div className="absolute inset-0 bg-slate-950/25 group-hover:bg-slate-950/10 transition-colors flex items-center justify-center">
+                            <div className="w-10 h-10 rounded-full bg-red-600/90 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                              <Play className="w-5 h-5 ml-0.5 fill-white text-white" />
+                            </div>
+                          </div>
+                        </>
+                      )}
+                      <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-950/80 backdrop-blur-xs text-[10px] font-bold text-white border border-white/15 inline-flex items-center gap-1">
+                        {isVertical ? (
+                          <>
+                            <Smartphone className="w-3 h-3 text-sky-300" />
+                            <span>Reel 9:16</span>
+                          </>
+                        ) : (
+                          <>
+                            <Monitor className="w-3 h-3 text-sky-300" />
+                            <span>Video 16:9</span>
+                          </>
+                        )}
                       </div>
                       <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 text-[10px] text-white font-mono">
                         YouTube
@@ -563,7 +629,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => setEditingVideo(v)}
+                          onClick={() => setEditingVideo({ ...v, formato: getVideoFormato(v) })}
                           className="p-1.5 text-slate-500 hover:text-sky-700 hover:bg-sky-100/70 rounded-lg transition-colors cursor-pointer"
                           title="Modifica dettagli video Web TV"
                         >
@@ -645,8 +711,8 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
       {/* Edit Video Modal */}
       {editingVideo && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150">
-            <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150">
+            <div className="bg-slate-900 text-white p-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <Pencil className="w-4 h-4 text-sky-400" />
                 <h3 className="font-bold text-sm">Modifica Video Web TV</h3>
@@ -659,7 +725,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleUpdateVideo} className="p-6 space-y-3.5 text-xs">
+            <form onSubmit={handleUpdateVideo} className="p-6 space-y-3.5 text-xs overflow-y-auto">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Titolo Video *</label>
                 <input
@@ -687,6 +753,50 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
               </div>
 
               <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Formato *</label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditingVideo({ ...editingVideo, formato: 'ORIZZONTALE' })}
+                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      getVideoFormato(editingVideo) === 'ORIZZONTALE'
+                        ? 'border-sky-600 bg-sky-50 text-sky-900 ring-1 ring-sky-600'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      getVideoFormato(editingVideo) === 'ORIZZONTALE' ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-500'
+                    }`}>
+                      <Monitor className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs leading-tight">Video (16:9)</div>
+                      <div className="text-[10px] text-slate-500 truncate">Orizzontale • schermo intero</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingVideo({ ...editingVideo, formato: 'VERTICALE' })}
+                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      getVideoFormato(editingVideo) === 'VERTICALE'
+                        ? 'border-sky-600 bg-sky-50 text-sky-900 ring-1 ring-sky-600'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      getVideoFormato(editingVideo) === 'VERTICALE' ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-500'
+                    }`}>
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs leading-tight">Reel (9:16)</div>
+                      <div className="text-[10px] text-slate-500 truncate">Verticale • Shorts / mobile</div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   URL YouTube o ID (Shorts o Video standard) *
                 </label>
@@ -709,28 +819,37 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
               </div>
 
               {/* Visual Thumbnail Live Preview */}
-              {(editingVideo.youtube_id || editingVideo.url_youtube) && (
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-3">
-                  <div className="w-24 h-14 bg-black rounded-lg overflow-hidden shrink-0 relative">
-                    <img
-                      src={getYoutubeThumbnail(editingVideo.youtube_id || editingVideo.url_youtube)}
-                      alt="Anteprima"
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-                      <Play className="w-4 h-4 fill-white text-white" />
+              {(editingVideo.youtube_id || editingVideo.url_youtube) && (() => {
+                const previewIsVertical = getVideoFormato(editingVideo) === 'VERTICALE';
+                return (
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-3">
+                    <div
+                      className={`bg-black rounded-lg overflow-hidden shrink-0 relative ${
+                        previewIsVertical ? 'w-14 aspect-[9/16]' : 'w-28 aspect-video'
+                      }`}
+                    >
+                      <img
+                        src={getYoutubeThumbnail(editingVideo.youtube_id || editingVideo.url_youtube)}
+                        alt="Anteprima"
+                        className="w-full h-full object-cover object-center"
+                      />
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+                        <Play className="w-4 h-4 fill-white text-white" />
+                      </div>
+                    </div>
+                    <div className="text-[11px] text-slate-600 min-w-0">
+                      <span className="font-semibold text-slate-800 block truncate">
+                        ID Estratto: <span className="font-mono text-sky-700">{extractYoutubeId(editingVideo.youtube_id || editingVideo.url_youtube)}</span>
+                      </span>
+                      <span className="text-[10px] text-slate-500 block mt-0.5">
+                        {previewIsVertical
+                          ? 'Anteprima verticale (9:16) per Reel / Shorts'
+                          : 'Anteprima orizzontale (16:9) a schermo intero'}
+                      </span>
                     </div>
                   </div>
-                  <div className="text-[11px] text-slate-600 min-w-0">
-                    <span className="font-semibold text-slate-800 block truncate">
-                      ID Estratto: <span className="font-mono text-sky-700">{extractYoutubeId(editingVideo.youtube_id || editingVideo.url_youtube)}</span>
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      Anteprima freeze-frame caricata da YouTube
-                    </span>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Bando Collegato (Opzionale)</label>
@@ -779,8 +898,8 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
       {/* Add Video Modal */}
       {showAddVideo && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
-            <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="bg-slate-900 text-white p-4 flex items-center justify-between shrink-0">
               <h3 className="font-bold text-sm">Pubblica Video Web TV</h3>
               <button
                 onClick={() => setShowAddVideo(false)}
@@ -790,7 +909,7 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleCreateVideo} className="p-6 space-y-3.5 text-xs">
+            <form onSubmit={handleCreateVideo} className="p-6 space-y-3.5 text-xs overflow-y-auto">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Titolo Video *</label>
                 <input
@@ -819,6 +938,56 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
               </div>
 
               <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Formato *</label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewVideoFormatManuallySet(true);
+                      setNewVideo({ ...newVideo, formato: 'ORIZZONTALE' });
+                    }}
+                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      newVideo.formato === 'ORIZZONTALE'
+                        ? 'border-sky-600 bg-sky-50 text-sky-900 ring-1 ring-sky-600'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      newVideo.formato === 'ORIZZONTALE' ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-500'
+                    }`}>
+                      <Monitor className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs leading-tight">Video (16:9)</div>
+                      <div className="text-[10px] text-slate-500 truncate">Orizzontale • schermo intero</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewVideoFormatManuallySet(true);
+                      setNewVideo({ ...newVideo, formato: 'VERTICALE' });
+                    }}
+                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      newVideo.formato === 'VERTICALE'
+                        ? 'border-sky-600 bg-sky-50 text-sky-900 ring-1 ring-sky-600'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      newVideo.formato === 'VERTICALE' ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-500'
+                    }`}>
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs leading-tight">Reel (9:16)</div>
+                      <div className="text-[10px] text-slate-500 truncate">Verticale • Shorts / mobile</div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   URL YouTube o ID (Shorts o Video standard) *
                 </label>
@@ -826,7 +995,13 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                   type="text"
                   required
                   value={newVideo.youtube_id}
-                  onChange={(e) => setNewVideo({ ...newVideo, youtube_id: e.target.value })}
+                  onChange={(e) => {
+                    const rawVal = e.target.value;
+                    const detectedFormat: VideoFormato = !newVideoFormatManuallySet
+                      ? (isYoutubeShortsUrl(rawVal) ? 'VERTICALE' : 'ORIZZONTALE')
+                      : newVideo.formato;
+                    setNewVideo({ ...newVideo, youtube_id: rawVal, formato: detectedFormat });
+                  }}
                   placeholder="es. https://www.youtube.com/shorts/iLNVjQbEXs8 oppure ID video"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
                 />
@@ -838,11 +1013,15 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
               {/* Visual Thumbnail Live Preview */}
               {newVideo.youtube_id.trim() && (
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-3">
-                  <div className="w-24 h-14 bg-black rounded-lg overflow-hidden shrink-0 relative">
+                  <div
+                    className={`bg-black rounded-lg overflow-hidden shrink-0 relative ${
+                      newVideo.formato === 'VERTICALE' ? 'w-14 aspect-[9/16]' : 'w-28 aspect-video'
+                    }`}
+                  >
                     <img
                       src={getYoutubeThumbnail(newVideo.youtube_id)}
                       alt="Anteprima"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover object-center"
                     />
                     <div className="absolute inset-0 flex items-center justify-center bg-black/20">
                       <Play className="w-4 h-4 fill-white text-white" />
@@ -852,8 +1031,10 @@ export const QrCodeWebTvView: React.FC<QrCodeWebTvViewProps> = ({
                     <span className="font-semibold text-slate-800 block truncate">
                       ID Riconosciuto: <span className="font-mono text-sky-700">{extractYoutubeId(newVideo.youtube_id)}</span>
                     </span>
-                    <span className="text-[10px] text-slate-400">
-                      Miniatura freeze-frame pronta per homepage e player
+                    <span className="text-[10px] text-slate-500 block mt-0.5">
+                      {newVideo.formato === 'VERTICALE'
+                        ? 'Anteprima verticale (9:16) per Reel / Shorts'
+                        : 'Anteprima orizzontale (16:9) a schermo intero'}
                     </span>
                   </div>
                 </div>

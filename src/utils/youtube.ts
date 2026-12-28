@@ -58,3 +58,23 @@ export function getYoutubeEmbedUrl(input: string | undefined | null, autoplay = 
   const cleanId = id || 'iLNVjQbEXs8';
   return `https://www.youtube-nocookie.com/embed/${cleanId}?autoplay=${autoplay ? 1 : 0}&rel=0&modestbranding=1`;
 }
+
+/**
+ * Rileva se un URL YouTube è uno Short (formato verticale 9:16)
+ */
+export function isYoutubeShortsUrl(input: string | undefined | null): boolean {
+  if (!input) return false;
+  return /youtube\.com\/shorts\//i.test(input.trim());
+}
+
+/**
+ * Restituisce il formato effettivo del video ('ORIZZONTALE' 16:9 o 'VERTICALE' 9:16).
+ * Rispetta il valore esplicito salvato nel CRM; per record storici senza formato deduce dagli URL /shorts/.
+ */
+export function getVideoFormato(video?: { formato?: string | null; url_youtube?: string | null } | null): 'ORIZZONTALE' | 'VERTICALE' {
+  if (!video) return 'ORIZZONTALE';
+  const f = (video.formato || '').toUpperCase().trim();
+  if (f === 'VERTICALE' || f === '9:16' || f === 'REEL') return 'VERTICALE';
+  if (f === 'ORIZZONTALE' || f === '16:9' || f === 'VIDEO') return 'ORIZZONTALE';
+  return isYoutubeShortsUrl(video.url_youtube) ? 'VERTICALE' : 'ORIZZONTALE';
+}
