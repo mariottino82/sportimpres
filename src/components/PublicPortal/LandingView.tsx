@@ -433,81 +433,108 @@ export const LandingView: React.FC<LandingViewProps> = ({
               <div
                 id="hero-webtv"
                 onClick={handleWebTvClick}
-                className={`group relative overflow-hidden cursor-pointer bg-slate-950 ${
+                className={`group relative overflow-hidden cursor-pointer ${
                   latestVideo && latestVideoIsVertical
-                    ? 'min-h-[268px] sm:min-h-[285px] flex items-center gap-3.5 sm:gap-5 p-4 sm:p-5'
-                    : 'aspect-video'
+                    ? 'min-h-[268px] sm:min-h-[292px] flex items-center justify-between gap-4 sm:gap-5 px-4 py-4 sm:px-5 sm:py-5 bg-gradient-to-br from-blue-900 via-indigo-900 to-sky-900'
+                    : 'aspect-video bg-slate-950'
                 }`}
               >
                 {latestVideo && latestVideoIsVertical ? (
                   <>
-                    {/* Sfondo sfocato per riempire con eleganza la card orizzontale */}
+                    {/* Sfondo full-bleed ricavato dal reel (zoomato per eliminare le bande nere laterali di YouTube) */}
                     <img
                       src={getYoutubeThumbnail(latestVideo.youtube_id || latestVideo.url_youtube)}
                       alt=""
                       aria-hidden="true"
-                      className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-40 pointer-events-none"
+                      className="absolute inset-0 w-full h-full object-cover object-center scale-[2.45] blur-md saturate-150 brightness-90 opacity-85 pointer-events-none"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/78 to-slate-950/88 pointer-events-none"></div>
+                    <div className="absolute inset-0 bg-gradient-to-r from-indigo-950/75 via-blue-950/45 to-slate-950/35 pointer-events-none"></div>
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-slate-950/25 pointer-events-none"></div>
+                    <div className="absolute -left-10 -bottom-10 w-44 h-44 rounded-full bg-sky-400/25 blur-2xl pointer-events-none"></div>
 
-                    {/* Testo a sinistra */}
+                    {/* Contenuto a sinistra ben riempito e leggibile */}
                     <div className="relative z-10 flex-1 min-w-0 flex flex-col justify-between self-stretch py-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md">
                           <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
                           <span>Ultimo Video</span>
                         </div>
-                        <span className="px-2 py-1 rounded-full bg-slate-900/85 text-white/95 text-[10px] font-bold uppercase tracking-wider border border-white/20 inline-flex items-center gap-1">
-                          <Smartphone className="w-3 h-3 text-sky-300" />
+                        <span className="px-2 py-1 rounded-full bg-white/15 backdrop-blur-xs text-white text-[10px] font-bold uppercase tracking-wider border border-white/25 inline-flex items-center gap-1">
+                          <Smartphone className="w-3 h-3 text-sky-200" />
                           <span>Reel 9:16</span>
                         </span>
                       </div>
 
-                      <div className="space-y-1.5 my-3">
+                      <div className="space-y-1.5 my-2.5">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10px] font-bold uppercase tracking-[.16em] text-sky-300 truncate">
+                          <span className="text-[10px] font-bold uppercase tracking-[.16em] text-sky-200 drop-shadow-xs truncate">
                             {latestVideo.rubrica}
                           </span>
                           {latestVideo.data_pubblicazione && (
-                            <span className="text-[10px] text-white/70">
+                            <span className="text-[10px] text-white/80 drop-shadow-xs">
                               • {new Date(latestVideo.data_pubblicazione).toLocaleDateString('it-IT')}
                             </span>
                           )}
                         </div>
-                        <div className="font-display font-extrabold text-white text-base sm:text-lg leading-tight line-clamp-3 drop-shadow-md">
+                        <div className="font-display font-extrabold text-white text-lg sm:text-[22px] leading-[1.15] line-clamp-3 drop-shadow-md">
                           {latestVideo.titolo}
                         </div>
                         {latestVideo.descrizione && (
-                          <div className="hidden sm:block text-white/80 text-[11px] leading-snug line-clamp-2 drop-shadow-sm">
+                          <div className="hidden sm:block text-white/85 text-[11px] leading-snug line-clamp-2 drop-shadow-xs">
                             {latestVideo.descrizione}
                           </div>
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between text-white/85 text-[10px] font-semibold">
-                        <div className="flex items-center gap-1.5">
-                          <Play className="w-3 h-3 fill-white" />
-                          <span className="font-mono">Guarda reel</span>
-                        </div>
-                        <span className="px-1.5 py-0.5 rounded bg-black/60 border border-white/25 text-[9px]">YouTube</span>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 group-hover:bg-red-500 text-white text-[11px] font-bold shadow-lg shadow-red-950/40 transition-colors">
+                          <Play className="w-3.5 h-3.5 fill-white" />
+                          <span>Guarda reel</span>
+                        </span>
+                        <span className="px-2 py-1 rounded-md bg-black/45 backdrop-blur-xs border border-white/25 text-white/90 text-[10px] font-semibold">
+                          YouTube
+                        </span>
                       </div>
                     </div>
 
-                    {/* Anteprima verticale 9:16 integra a destra */}
-                    <div className="relative z-10 w-[112px] sm:w-[136px] aspect-[9/16] rounded-xl overflow-hidden shadow-2xl shadow-black/60 ring-1 ring-white/25 bg-black shrink-0">
-                      <img
-                        src={getYoutubeThumbnail(latestVideo.youtube_id || latestVideo.url_youtube)}
-                        alt={latestVideo.titolo}
-                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src =
-                            'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
-                        }}
-                      />
-                      <div className="absolute inset-0 bg-slate-950/20 group-hover:bg-slate-950/5 transition-colors flex items-center justify-center">
-                        <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white/95 shadow-2xl shadow-black/50 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
-                          <Play className="w-5 h-5 ml-0.5 text-red-600 fill-red-600" />
-                        </span>
+                    {/* Stack di anteprime Reel 9:16 a destra */}
+                    <div className="relative z-10 shrink-0 pr-1 py-1">
+                      {/* Livello posteriore decorativo (secondo reel se presente, altrimenti eco del reel principale) */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute -left-5 sm:-left-7 top-3 bottom-3 w-[112px] sm:w-[132px] rounded-xl overflow-hidden -rotate-6 shadow-xl ring-1 ring-white/25 bg-blue-950 opacity-75 pointer-events-none"
+                      >
+                        <img
+                          src={getYoutubeThumbnail(
+                            (verticalReels[1] || latestVideo).youtube_id ||
+                              (verticalReels[1] || latestVideo).url_youtube
+                          )}
+                          alt=""
+                          className="w-full h-full object-cover object-center blur-[1px] brightness-75 scale-105"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                          }}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/55 via-transparent to-indigo-900/20"></div>
+                      </div>
+
+                      {/* Reel principale nitido in primo piano */}
+                      <div className="relative w-[132px] sm:w-[152px] aspect-[9/16] rounded-xl overflow-hidden shadow-2xl shadow-black/60 ring-2 ring-white/35 bg-blue-950">
+                        <img
+                          src={getYoutubeThumbnail(latestVideo.youtube_id || latestVideo.url_youtube)}
+                          alt={latestVideo.titolo}
+                          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&auto=format&fit=crop&q=80';
+                          }}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/45 via-transparent to-transparent group-hover:from-slate-950/30 transition-colors flex items-center justify-center">
+                          <span className="w-11 h-11 rounded-full bg-white/95 shadow-2xl shadow-black/50 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
+                            <Play className="w-5 h-5 ml-0.5 text-red-600 fill-red-600" />
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </>
